@@ -21,10 +21,10 @@ export function appName(value: unknown): string {
   return value;
 }
 
-export function hostname(value: string): string {
-  if (!value || value.length > 253 || !value.split('.').every(label =>
+export function hostname(value: string, option = '--host'): string {
+  if (typeof value !== 'string' || value.length > 253 || !value.split('.').every(label =>
     /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label))) {
-    throw new Error('Pass --host with an exact DNS hostname, for example --host demo.localhost.');
+    throw new Error(`Invalid DNS hostname for ${option}: ${value}. Use an exact name such as demo.example.com.`);
   }
   return value.toLowerCase();
 }

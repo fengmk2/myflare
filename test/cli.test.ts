@@ -19,9 +19,10 @@ async function freePort() {
   return address.port;
 }
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, domain?: string) {
   const root = await mkdtemp(join(tmpdir(), 'myflare-'));
-  const env = { ...process.env, MYFLARE_HOME: join(root, 'home') };
+  const env: NodeJS.ProcessEnv = { ...process.env, MYFLARE_HOME: join(root, 'home') };
+  delete env.MYFLARE_DOMAIN;
   const port = await freePort();
   const host = 'demo.test';
   const cli = (...args: string[]) =>
@@ -43,8 +44,10 @@ async function fixture(t: TestContext) {
     await rm(root, { recursive: true, force: true });
   });
 
-  async function start() {
-    const child = spawn(process.execPath, ['dist/cli.js', 'serve', '--port', String(port)], { env });
+  async function start(serverDomain?: string) {
+    const child = spawn(process.execPath, ['dist/cli.js', 'serve', '--port', String(port)], {
+      env: { ...env, MYFLARE_DOMAIN: serverDomain },
+    });
     daemon = child;
     let output = '';
     const ready = Promise.withResolvers<void>();
@@ -76,9 +79,34 @@ async function fixture(t: TestContext) {
     return body;
   }
 
-  await start();
-  return { root, cli, host, call, start, stop };
+  await start(domain);
+  return { root, cli, host, port, call, start, stop };
 }
+
+test('assign hostnames on the server and preserve explicit routes across deploys', { timeout: 60_000 }, async t => {
+  const { cli, port, call, start, stop } = await fixture(t, 'Example.COM');
+  const deploy = (...args: string[]) => cli('deploy', 'examples/counter', ...args);
+  assert.match((await deploy()).stdout, /https:\/\/counter\.example\.com/);
+  await call('/health', 'GET', 'counter.example.com');
+  await assert.rejects(deploy('--name', 'bad_name'), /Invalid DNS hostname/);
+  await assert.rejects(deploy('--host', '*.example.com'), /Invalid DNS hostname/);
+  await assert.rejects(deploy('--name', 'other', '--host', 'COUNTER.example.com'), /already assigned/);
+  await deploy('--host', 'other.example.com');
+  await call('/health', 'GET', 'counter.example.com', 404);
+  await assert.rejects(deploy('--name', 'other'), /already assigned/);
+  await call('/health', 'GET', 'other.example.com');
+  assert.match((await deploy()).stdout, /https:\/\/other\.example\.com/);
+  await stop();
+  await start();
+  assert.match((await deploy()).stdout, /https:\/\/other\.example\.com/);
+  await assert.rejects(deploy('--name', 'new-app'), /--host.*MYFLARE_DOMAIN/);
+  const { stdout } = await deploy('--name', 'bad_name', '--host', 'new.localhost');
+  assert.ok(stdout.includes(`http://new.localhost:${port}`));
+});
+
+test('reject a wildcard as the server domain', async t => {
+  await assert.rejects(fixture(t, '*.example.com'), /Invalid DNS hostname for MYFLARE_DOMAIN/);
+});
 
 test('deploy, restart, upgrade and roll back a persistent Worker', { timeout: 60_000 }, async t => {
   const { root, cli, host, call, start, stop } = await fixture(t);
@@ -123,7 +151,7 @@ test('deploy, restart, upgrade and roll back a persistent Worker', { timeout: 60
 });
 
 test('deploy a Void build and roll back its Worker and assets together', { timeout: 60_000 }, async t => {
-  const { root, cli, host, call } = await fixture(t);
+  const { root, cli, host, call } = await fixture(t, 'example.com');
   const output = join(root, '.cloudflare/output/v1');
   const worker = join(output, 'workers/default');
   await mkdir(join(worker, 'bundle'), { recursive: true });
@@ -150,6 +178,9 @@ test('deploy a Void build and roll back its Worker and assets together', { timeo
   await cli('rollback', 'void-demo');
   assert.equal(await call('/api/hello'), 'one');
   assert.equal(await call('/'), '<h1>one</h1>');
+  const { stdout } = await cli('deploy', root, '--void', '--name', 'another');
+  assert.match(stdout, /https:\/\/another\.example\.com/);
+  assert.equal(await call('/api/hello', 'GET', 'another.example.com'), 'two');
   await writeFile(join(worker, 'worker.config.json'), JSON.stringify({
     ...config, env: { ...config.env, DB: { type: 'd1' } },
   }));

@@ -41,7 +41,26 @@ Install the app's dependencies in its project directory. Include a `wrangler.jso
 node dist/cli.js deploy /path/to/hello --host hello.localhost
 ```
 
-Every deploy bundles the JavaScript or TypeScript entry point into one ES module with esbuild. Myflare uses the exact hostname from `--host` and strips Cloudflare deployment settings such as `routes` and `account_id`. The remaining configuration must be supported by [workerd](https://workerd.dev/docs/cloudflare-compat/) without `--experimental`.
+Every deploy bundles the JavaScript or TypeScript entry point into one ES module with esbuild. Myflare strips Cloudflare deployment settings such as `routes` and `account_id`. The remaining configuration must be supported by [workerd](https://workerd.dev/docs/cloudflare-compat/) without `--experimental`.
+
+## Assign hostnames automatically
+
+Start the gateway with a base domain to give each new app its own hostname.
+
+```sh
+MYFLARE_DOMAIN=example.com npm start
+```
+
+From a second terminal, deploy a new app named `hello`.
+
+```sh
+node dist/cli.js deploy examples/counter --name hello
+# hello is running on https://hello.example.com
+```
+
+The same rule applies to `deploy --void`. The app name must be a valid DNS label for automatic assignment. Use `--host` to choose an exact hostname or change an existing route. Redeploying without `--host` keeps the saved hostname even when the server's base domain changes. If `MYFLARE_DOMAIN` is unset, new apps require `--host`.
+
+Myflare registers routes locally. For public HTTPS, set up [wildcard DNS and tunnel routing](#wildcard-routing) once for the domain.
 
 ## Deploy a Void app
 
@@ -107,6 +126,17 @@ cloudflared tunnel --config ~/.cloudflared/myflare.yml run myflare
 Visit `https://demo.example.com`. Cloudflare terminates HTTPS, and the tunnel connects outbound from your machine. Port 8787 stays on loopback. Leave the original `Host` header intact for routing. Workers can read `X-Forwarded-Proto` for the visitor's original scheme.
 
 For each additional app, add its hostname above the final 404 rule, point its DNS record at the same tunnel and restart `cloudflared`. Keep both processes running and the machine awake to serve traffic.
+
+### Wildcard routing
+
+To publish new apps automatically, add a [wildcard ingress rule](https://developers.cloudflare.com/tunnel/features/locally-managed-tunnels/configuration-file/#wildcards) before the final 404 rule in `~/.cloudflared/myflare.yml`.
+
+```yaml
+  - hostname: "*.example.com"
+    service: http://127.0.0.1:8787
+```
+
+In Cloudflare DNS, create a proxied wildcard CNAME with name `*` and target `<UUID>.cfargotunnel.com`. Use the UUID from the same tunnel. Validate the configuration and restart `cloudflared`. With `MYFLARE_DOMAIN=example.com` on the gateway, each new app can now use `https://<app>.example.com` without another DNS change. Unassigned hostnames return 404.
 
 ## Scope
 

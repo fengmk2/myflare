@@ -49,6 +49,7 @@ async function checkSocket() {
 }
 
 export async function serve(port: number) {
+  const domain = process.env.MYFLARE_DOMAIN && hostname(process.env.MYFLARE_DOMAIN, 'MYFLARE_DOMAIN');
   process.umask(0o077);
   mkdirSync(home, { recursive: true, mode: 0o700 });
   if ((lstatSync(home).mode & 0o077) !== 0) throw new Error('MYFLARE_HOME must be private (chmod 700): ' + home);
@@ -112,7 +113,11 @@ export async function serve(port: number) {
     let next: App;
     switch (command.action) {
       case 'deploy': {
-        const host = hostname(command.host!);
+        const requested = command.host ?? old?.host;
+        if (requested === undefined && !domain) {
+          throw new Error('Pass --host for a new app or set MYFLARE_DOMAIN when starting myflare serve.');
+        }
+        const host = hostname(requested ?? `${name}.${domain}`);
         if (db.prepare('SELECT name FROM apps WHERE host = ? AND name <> ?').get(host, name)) {
           throw new Error('Hostname already assigned: ' + host);
         }
@@ -139,7 +144,9 @@ export async function serve(port: number) {
       if (old) await launch(old);
       throw error;
     }
-    return name + ' is running on ' + next.host;
+    const local = next.host === 'localhost' || next.host.endsWith('.localhost') || next.host === '127.0.0.1';
+    const url = local ? `http://${next.host}:${port}` : `https://${next.host}`;
+    return name + ' is running on ' + url;
   }
 
   const admin = createServer(async (req, res) => {

@@ -8,14 +8,16 @@ import type { Command } from './server.ts';
 const usage = `Myflare — self-host Workers on your machine
 
   myflare serve [--port 8787]
-  myflare deploy [directory] --host <hostname> [--name <app>] [--void]
+  myflare deploy [directory] [--host <hostname>] [--name <app>] [--void]
   myflare list
   myflare logs <app>
   myflare restart <app>
   myflare rollback <app>
   myflare delete <app>
 
-Set MYFLARE_HOME to use a separate app registry and data directory.`;
+Set MYFLARE_HOME to use a separate app registry and data directory.
+Start the server with MYFLARE_DOMAIN=example.com to assign <app>.example.com
+to new apps. Redeployments keep the current hostname unless you pass --host.`;
 
 async function send(command: Command) {
   const payload = JSON.stringify(command);
@@ -62,7 +64,7 @@ async function main() {
       return serve(port);
     }
     case 'deploy': {
-      const host = hostname(values.host ?? '');
+      const host = values.host === undefined ? undefined : hostname(values.host);
       const project = await bundle(resolve(target ?? '.'), values.name, values.void);
       return send({ action, host, ...project });
     }
