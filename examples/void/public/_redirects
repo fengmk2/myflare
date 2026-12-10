@@ -1,0 +1,3 @@
+/go/sample /sample.json 302
+/data/sample /sample.json 200
+/client/* / 200

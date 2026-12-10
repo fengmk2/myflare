@@ -2,6 +2,16 @@
   "name": "void-demo",
   "private": true,
   "type": "module",
-  "scripts": { "build": "vite build" },
-  "devDependencies": { "void": "1.14.0", "vite": "8.4.2" }
+  "scripts": {
+    "build": "vite build"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261208.1",
+    "@fontsource-variable/inter": "5.3.1",
+    "@fontsource/ibm-plex-mono": "5.3.2",
+    "lucide": "1.89.0",
+    "vite": "8.4.2",
+    "void": "1.14.0",
+    "zod": "4.6.7"
+  }
 }

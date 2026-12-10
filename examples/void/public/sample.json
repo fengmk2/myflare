@@ -1,0 +1,6 @@
+{
+  "framework": "Void",
+  "platform": "Myflare",
+  "runtime": "workerd",
+  "source": "static"
+}

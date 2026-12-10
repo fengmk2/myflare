@@ -1,5 +1,240 @@
-import { fetch } from 'void/client';
+import {
+  ArrowUpRight, BookOpen, Check as Tick, CircleCheck, CircleDashed, CircleX, Copy,
+  LoaderCircle, Play, Send, X, createElement, type IconNode,
+} from 'lucide';
+import { groups, run, snippet, type Check, type Result, type Values } from './checks';
 import './app.css';
 
-const { message } = await fetch('/api/hello');
-document.querySelector('#message')!.textContent = message;
+const $ = <T extends HTMLElement = HTMLElement>(query: string) => document.querySelector<T>(query)!;
+const icon = (node: IconNode, size = 16) =>
+  createElement(node, { width: size, height: size, 'aria-hidden': 'true', 'stroke-width': 1.9 });
+const button = (selector: string) => $<HTMLButtonElement>(selector);
+const picker = $<HTMLSelectElement>('#picker');
+const all = button('#all');
+const send = button('#send');
+const checks = groups.flatMap(g => g.items);
+const results = new Map<Check, Result>();
+const pending = new Map<Check, string>();
+const defaults = (check: Check) => Object.fromEntries((check.fields ?? []).map(f => [f.key, f.initial]));
+const inputs = new Map<Check, Values>(checks.map(c => [c, defaults(c)]));
+let current: Check;
+let batch = false;
+let tab = 'body';
+let displayed = '';
+
+$('#about').prepend(icon(BookOpen, 17));
+$('.tools a').append(icon(ArrowUpRight));
+$('#source').append(icon(ArrowUpRight, 15));
+$('#copy').append(icon(Copy));
+$('#close').append(icon(X, 20));
+$('#about').onclick = () => $<HTMLDialogElement>('dialog').showModal();
+$('#close').onclick = () => $<HTMLDialogElement>('dialog').close();
+$('#count').textContent = String(checks.length);
+
+for (const group of groups) {
+  const label = document.createElement('h3');
+  label.textContent = group.title;
+  $('nav').append(label);
+  const options = document.createElement('optgroup');
+  options.label = group.title;
+  picker.append(options);
+  for (const check of group.items) {
+    const link = document.createElement('button');
+    link.dataset.id = check.id;
+    link.append(icon(check.icon, 17), check.title, document.createElement('span'));
+    link.onclick = () => { location.hash = check.id; };
+    $('nav').append(link);
+    options.append(new Option(check.title, check.id));
+  }
+}
+picker.onchange = () => { location.hash = picker.value; };
+
+function update() {
+  let passed = 0, failed = 0;
+  for (const check of checks) {
+    const result = results.get(check);
+    const state = pending.has(check) ? 'busy' : !result ? 'idle' : result.ok ? 'pass' : 'fail';
+    if (state === 'pass') passed++;
+    if (state === 'fail') failed++;
+    const link = button('[data-id="' + check.id + '"]');
+    link.setAttribute('aria-current', String(check === current));
+    if (link.dataset.state === state) continue;
+    link.dataset.state = state;
+    const status = { busy: '测试中', idle: '待测试', pass: '通过', fail: '失败' }[state];
+    link.setAttribute('aria-label', check.title + ' · ' + status);
+    link.lastElementChild!.replaceChildren(icon({
+      busy: LoaderCircle, idle: CircleDashed, pass: CircleCheck, fail: CircleX,
+    }[state], 15));
+    picker.querySelector('option[value="' + check.id + '"]')!.textContent = check.title + ' · ' + status;
+  }
+  $('#stats').textContent = passed + ' / ' + checks.length + ' 通过' + (failed ? '  ·  ' + failed + ' 失败' : '');
+  all.disabled = batch || !!pending.size;
+  all.replaceChildren(icon(batch ? LoaderCircle : Play), batch ? '测试中…' : '运行全部');
+  send.disabled = batch || pending.has(current);
+  send.replaceChildren(icon(pending.has(current) ? LoaderCircle : Send), pending.has(current) ? '请求中' : '发送请求');
+  document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('#fields input, #fields select')
+    .forEach(input => { input.disabled = send.disabled; });
+  renderResponse();
+}
+
+function renderCode(text: string) {
+  const pre = $('#output');
+  pre.replaceChildren();
+  // Keep every response, including server-rendered markup, inert in the inspector.
+  const json = /^[{[]/.test(text);
+  for (const line of text.trimEnd().split('\n')) {
+    const row = document.createElement('span');
+    if (json) {
+      const tokens = line.split(/("(?:\\.|[^"\\])*"(?=:)?|-?\d+(?:\.\d+)?|true|false|null)/g);
+      tokens.forEach((token, i) => {
+        if (i % 2 === 0) return row.append(token);
+        const value = document.createElement('em');
+        value.className = tokens[i + 1]?.startsWith(':') ? 'key' : token.startsWith('"') ? 'string' : 'number';
+        value.textContent = token;
+        row.append(value);
+      });
+    } else row.textContent = line;
+    pre.append(row, '\n');
+  }
+}
+
+function renderResponse() {
+  const result = results.get(current);
+  const busy = pending.has(current);
+  const hasHeaders = !['socket', 'typed'].includes(current.id);
+  button('[data-tab="headers"]').hidden = !hasHeaders;
+  if (!hasHeaders && tab === 'headers') tab = 'body';
+  document.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach(el =>
+    el.setAttribute('aria-pressed', String(el.dataset.tab === tab)));
+  const state = $('#status');
+  state.dataset.state = !result ? 'idle' : result.ok ? 'pass' : 'fail';
+  state.textContent = busy ? '请求中…' : result?.status ?? '等待发送';
+  if (result) state.prepend(icon(result.ok ? CircleCheck : CircleX, 14));
+  $('#elapsed').textContent = result ? result.ms + ' ms' : '';
+  displayed = tab === 'snippet' ? snippet(current, inputs.get(current)!)
+    : tab === 'headers' ? result?.headers ?? '' : result?.body ?? pending.get(current) ?? '';
+  renderCode(displayed || (busy ? '正在等待响应…' : !result ? '发送请求后查看结果' : tab === 'body' ? '（空响应体）' : '（无响应头）'));
+  button('#copy').disabled = !displayed;
+  $('#details').textContent = result?.details ?? (result && !result.ok ? '验证失败，请检查响应内容和请求参数。' : '');
+  const frame = $<HTMLIFrameElement>('iframe');
+  frame.hidden = !(current.id === 'render' && result?.ok && tab === 'body');
+  if (!frame.hidden && frame.srcdoc !== displayed) frame.srcdoc = displayed;
+}
+
+function address() {
+  const spec = current.request(inputs.get(current)!);
+  $('#method').textContent = spec.method ?? 'GET';
+  $('#path').textContent = spec.path;
+  $('#path').title = spec.path;
+}
+
+function fields() {
+  $('#fields').replaceChildren();
+  const values = inputs.get(current)!;
+  for (const field of current.fields ?? []) {
+    const label = document.createElement('label');
+    label.append(field.label + ' ');
+    const key = document.createElement('code');
+    key.textContent = field.key;
+    label.append(key);
+    const input = document.createElement(field.options ? 'select' : 'input');
+    if (input instanceof HTMLSelectElement) {
+      for (const value of field.options!) input.add(new Option(value === 'zh' ? '中文' : value === 'en' ? 'English' : value, value));
+    } else {
+      input.maxLength = field.max ?? 64;
+      input.required = true;
+      input.autocomplete = 'off';
+    }
+    input.value = values[field.key];
+    input.name = field.key;
+    input.oninput = () => {
+      values[field.key] = input.value;
+      if (input instanceof HTMLInputElement) {
+        const invalid = !input.value.trim() || current.id === 'greet' && /^\.{1,2}$/.test(input.value.trim());
+        input.setCustomValidity(invalid ? '请输入有效内容' : '');
+      }
+      results.delete(current);
+      address();
+      update();
+    };
+    label.append(input);
+    $('#fields').append(label);
+  }
+  address();
+}
+
+async function test(check: Check, suite = false) {
+  if (pending.has(check)) return;
+  results.delete(check);
+  pending.set(check, '');
+  update();
+  const values = inputs.get(check)!;
+  const attempts = [values, ...(suite ? check.variants ?? [] : []).filter(v =>
+    Object.keys(v).some(key => values[key] !== v[key]))];
+  const replies: Result[] = [];
+  for (const values of attempts) {
+    const result = await run(check, values, body => {
+      pending.set(check, body);
+      if (check === current) renderResponse();
+    });
+    replies.push(result);
+  }
+  const result = replies[0];
+  if (attempts.length > 1) {
+    result.ok = replies.every(r => r.ok);
+    result.details = replies.map((r, i) =>
+      (r.ok ? '✓ ' : '✕ ') + Object.values(attempts[i]).join(' ') + ' → ' + r.status).join('    ');
+  }
+  pending.delete(check);
+  results.set(check, result);
+  update();
+}
+
+function select() {
+  current = checks.find(c => c.id === location.hash.slice(1)) ?? checks[0];
+  picker.value = current.id;
+  tab = 'body';
+  $('#symbol').replaceChildren(icon(current.icon, 23));
+  $('h2').textContent = current.title;
+  $('#description').textContent = current.description;
+  $<HTMLAnchorElement>('#source').href = 'https://github.com/fengmk2/myflare/blob/main/examples/void/' + current.file;
+  fields();
+  update();
+  if (!batch && !pending.has(current) && !results.has(current) && $<HTMLFormElement>('form').checkValidity()) void test(current);
+}
+
+all.onclick = async () => {
+  batch = true;
+  results.clear();
+  for (const check of checks) inputs.set(check, defaults(check));
+  fields();
+  const queue = [current, ...checks.filter(c => c !== current)];
+  async function worker() {
+    while (queue.length) await test(queue.shift()!, true);
+  }
+  try { await Promise.all([worker(), worker(), worker()]); }
+  finally { batch = false; update(); }
+};
+$('form').onsubmit = e => {
+  e.preventDefault();
+  tab = 'body';
+  void test(current);
+};
+document.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach(el => {
+  el.onclick = () => { tab = el.dataset.tab!; renderResponse(); };
+});
+$('#copy').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(displayed);
+    $('#copy').replaceChildren(icon(Tick));
+    setTimeout(() => $('#copy').replaceChildren(icon(Copy)), 1500);
+  } catch {
+    const range = document.createRange();
+    range.selectNodeContents($('#output'));
+    getSelection()?.removeAllRanges();
+    getSelection()?.addRange(range);
+    $('#details').textContent = '已选中内容，请用系统快捷键复制。';
+  }
+};
+window.addEventListener('hashchange', select);
+select();
