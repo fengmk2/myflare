@@ -1,0 +1,118 @@
+import assert from 'node:assert/strict';
+import { execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { request } from 'node:http';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { text } from 'node:stream/consumers';
+import { test } from 'node:test';
+import { promisify } from 'node:util';
+
+async function freePort() {
+  const server = createServer().listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  await new Promise<void>(resolve => server.close(() => resolve()));
+  return address.port;
+}
+
+test('deploy, restart, upgrade and roll back a persistent Worker', { timeout: 60_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'myflare-'));
+  const env = { ...process.env, MYFLARE_HOME: join(root, 'home') };
+  const port = await freePort();
+  const host = 'demo.test';
+  const cli = (...args: string[]) =>
+    promisify(execFile)(process.execPath, ['dist/cli.js', ...args], { env, timeout: 15_000 });
+
+  let daemon: ReturnType<typeof spawn> | undefined;
+  async function stop() {
+    if (!daemon || daemon.exitCode !== null || daemon.signalCode !== null) return;
+    const child = daemon;
+    const exited = once(child, 'exit');
+    const force = setTimeout(() => child.kill('SIGKILL'), 10_000);
+    child.kill('SIGTERM');
+    const [, signal] = await exited;
+    clearTimeout(force);
+    assert.notEqual(signal, 'SIGKILL', 'daemon failed to stop gracefully');
+  }
+  t.after(async () => {
+    await stop();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  async function start() {
+    const child = spawn(process.execPath, ['dist/cli.js', 'serve', '--port', String(port)], { env });
+    daemon = child;
+    let output = '';
+    const ready = Promise.withResolvers<void>();
+    const timer = setTimeout(() => ready.reject(new Error(`serve timed out: ${output}`)), 10_000);
+    try {
+      function read(chunk: Buffer) {
+        output += chunk;
+        if (output.includes(`127.0.0.1:${port}`)) ready.resolve();
+      }
+      child.stdout.on('data', read);
+      child.stderr.on('data', read);
+      child.once('error', ready.reject);
+      child.once('exit', code => ready.reject(new Error(`serve exited (${code}): ${output}`)));
+      await ready.promise;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function call(path: string, method = 'GET', hostname = host, status = 200) {
+    const req = request({
+      host: '127.0.0.1', port, path, method, headers: { host: hostname }, agent: false,
+    });
+    const response = once(req, 'response');
+    req.end();
+    const [res] = await response;
+    const body = await text(res);
+    assert.equal(res.statusCode, status, body);
+    return body;
+  }
+
+  await start();
+  await cli('deploy', 'examples/counter', '--host', host);
+  assert.match((await cli('list')).stdout, /counter/);
+  await call('/', 'GET', 'unknown.test', 404);
+  assert.deepEqual(JSON.parse(await call('/api/count')), { count: 0 });
+  assert.deepEqual(JSON.parse(await call('/api/count', 'POST')), { count: 1 });
+  await cli('restart', 'counter');
+  assert.deepEqual(JSON.parse(await call('/api/count')), { count: 1 });
+  await cli('logs', 'counter');
+
+  const project = join(root, 'v2');
+  await mkdir(project);
+  await writeFile(join(project, 'index.ts'), `
+    const message: string = 'v2';
+    export default { fetch() { return new Response(message); } };
+  `);
+  const configure = (name: string) => writeFile(join(project, 'wrangler.jsonc'), `{
+    // This release is built from TypeScript.
+    "name": "${name}", "main": "index.ts", "compatibility_date": "2026-10-01"
+  }`);
+  await configure('other');
+  await assert.rejects(cli('deploy', project, '--host', host));
+  assert.deepEqual(JSON.parse(await call('/api/count')), { count: 1 });
+  await cli('deploy', project, '--host', 'second.test');
+  assert.equal(await call('/', 'GET', 'second.test'), 'v2');
+  await configure('counter');
+  await writeFile(join(project, 'index.ts'), 'throw new Error("broken release"); export default {};');
+  await assert.rejects(cli('deploy', project, '--host', host), /Startup failed/);
+  assert.deepEqual(JSON.parse(await call('/api/count')), { count: 1 });
+  await writeFile(join(project, 'index.ts'), 'export default { fetch() { return new Response("v2"); } };');
+  await cli('deploy', project, '--host', host);
+  assert.equal(await call('/'), 'v2');
+  await stop();
+  await start();
+  assert.equal(await call('/'), 'v2');
+  await cli('rollback', 'counter');
+  assert.deepEqual(JSON.parse(await call('/api/count')), { count: 1 });
+  await cli('delete', 'counter');
+  await call('/', 'GET', host, 404);
+});
