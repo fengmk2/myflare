@@ -1,0 +1,83 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { once } from 'node:events';
+import { createServer, STATUS_CODES } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { readFileSync } from 'node:fs';
+import type { accessConfig } from './access.ts';
+import { appName } from './project.ts';
+
+const dashboardPage = readFileSync(new URL('./dashboard.html', import.meta.url), 'utf8');
+const policy = [
+  "default-src 'none'", "script-src 'unsafe-inline'", "style-src 'unsafe-inline'",
+  "connect-src 'self'", 'img-src data:', "frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'",
+].join('; ');
+
+export async function startDashboard(
+  port: number, read: () => unknown, logs: (name: string) => string, access?: ReturnType<typeof accessConfig>,
+) {
+  const token = randomBytes(32).toString('base64url');
+  const bearer = Buffer.from('Bearer ' + token);
+  const server = createServer(async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Security-Policy', policy);
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    function fail(status: number) {
+      res.writeHead(status).end(JSON.stringify({ error: STATUS_CODES[status] }));
+    }
+
+    const { host, origin, 'sec-fetch-site': site } = req.headers;
+    const remote = access && host === access.host ? access : undefined;
+    // A redirect from Access may enter the dashboard via a cross-site navigation.
+    // Only allow that for the shell. All API calls must originate on this host.
+    const navigation = remote && req.url === '/' && req.headers['sec-fetch-mode'] === 'navigate';
+    if (req.headersDistinct.host?.length !== 1 || (!remote && host !== address.host) ||
+        (origin !== undefined && origin !== (remote ? 'https://' + remote.host : address.origin)) ||
+        (!navigation && site !== undefined && site !== 'same-origin' && site !== 'none')) return fail(403);
+    if (req.method !== 'GET') {
+      res.setHeader('Allow', 'GET');
+      return fail(405);
+    }
+    if (remote) {
+      const assertions = req.headersDistinct['cf-access-jwt-assertion'];
+      if (assertions?.length !== 1 || !await remote.verify(assertions[0]).catch(() => null)) return fail(403);
+    } else if (req.url !== '/') {
+      const auth = Buffer.from(req.headers.authorization ?? '');
+      if (req.headersDistinct.authorization?.length !== 1 ||
+          auth.length !== bearer.length || !timingSafeEqual(auth, bearer)) {
+        res.setHeader('WWW-Authenticate', 'Bearer');
+        return fail(401);
+      }
+    }
+    if (req.url === '/') {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      return res.end(dashboardPage);
+    }
+
+    if (req.url === '/api/apps') {
+      try {
+        return res.end(JSON.stringify(read()));
+      } catch {
+        return fail(500);
+      }
+    }
+
+    // Match the raw request target before any URL normalization or decoding.
+    const match = req.url?.match(/^\/api\/apps\/([^/]+)\/logs$/);
+    if (!match) return fail(404);
+    try {
+      res.end(JSON.stringify({ logs: logs(appName(match[1])) }));
+    } catch {
+      fail(404);
+    }
+  });
+
+  server.listen(port, '127.0.0.1');
+  await once(server, 'listening');
+  const address = new URL('http://127.0.0.1:' + (server.address() as AddressInfo).port);
+  address.hash = token;
+  return { server, url: address.href };
+}

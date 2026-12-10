@@ -100,6 +100,47 @@ Open [void.localhost:8787](http://void.localhost:8787). The page loads JS and CS
 
 Myflare supports one HTTP Worker, text and JSON variables, and static assets including SPA routing. It snapshots the Worker and assets together for rollback. Builds with assets use workerd's experimental static file support. The encoded deployment must fit in 32 MiB. Unsupported bindings such as D1 and KV fail before activation. Myflare does not provision managed resources, apply SQL migrations or implement the Void Platform API. Use the tunnel instructions below for a public hostname.
 
+## Monitor applications
+
+With the gateway running, open the read-only dashboard from the same operating system account.
+
+```sh
+myflare dashboard
+```
+
+The dashboard binds to `127.0.0.1:8788` on demand. Use `--port` to choose another free port on first launch. Use `--no-open` to print a private link on a headless machine. Treat that link as a password. The local browser stores its access token for the tab session, and the gateway generates a new token after a restart. For remote use over SSH, forward port 8788 to the same port locally.
+
+The dashboard refreshes every five seconds while visible. Filter by name, domain or status, then select an application to see its process ID, uptime, most recent request, rollback availability and last 50 log lines (up to 64 KiB). Logs can contain private application output. The dashboard cannot deploy, restart, roll back or delete apps.
+
+- **Running** means the workerd process has started and is listening. It does not guarantee that public DNS, the tunnel or every route is healthy.
+- **Requests** count completed HTTP responses and successful WebSocket upgrades. The chart groups them by minute over the last 5, 15 or 30 minutes. Server errors count 5xx responses. Latency measures time to response headers, and WebSockets counts open connections.
+- Counters live in memory per hostname. Restarting the gateway, deleting an app or moving it to a new host resets them. Restarting the same app on the same host preserves the counters.
+
+### Sign in with Cloudflare Access
+
+For an optional public login, use a dedicated hostname and a [self-hosted Access application](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/). Protect the entire hostname before routing traffic. Use [Cloudflare as the identity provider](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/cloudflare/) and select it as the only login method for this application. Create an Allow policy for your administrator email and require membership of the intended Cloudflare account. Do not add a Bypass policy. Account membership alone can include other users.
+
+Set these values in the gateway's environment and restart it. Replace the team domain, dedicated host and email, and copy the application audience tag from the Access application.
+
+```sh
+export MYFLARE_ACCESS_HOST=admin.example.com
+export MYFLARE_ACCESS_TEAM=your-team.cloudflareaccess.com
+export MYFLARE_ACCESS_AUD='<64-character application audience tag>'
+export MYFLARE_ACCESS_EMAIL=admin@example.com
+myflare serve
+```
+
+These settings start the dashboard on port 8788 with the gateway. Add a dedicated rule **before any wildcard** in your tunnel configuration, preserve the original Host header and route the hostname's DNS to the tunnel.
+
+```yaml
+- hostname: admin.example.com
+  service: http://127.0.0.1:8788
+```
+
+Myflare [verifies the signed Access token](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/) on every remote page and API request. It checks the team, audience, lifetime and user identity. The optional `MYFLARE_ACCESS_EMAIL` pins a single administrator. Omitting it allows any authenticated user admitted by the application's Access policy. Local bearer links cannot authenticate remote requests.
+
+The dashboard is for the whole gateway. Local deployments use a Unix socket and do not record a Cloudflare user. Access controls who can see **all** applications and their logs. It cannot infer who originally deployed each application.
+
 ## Manage releases
 
 Run each command from the repository root while the gateway is running.

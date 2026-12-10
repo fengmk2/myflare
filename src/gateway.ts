@@ -1,5 +1,6 @@
 import * as http from 'node:http';
 import type { Socket } from 'node:net';
+import type { GatewayMetrics } from './metrics.ts';
 
 const hopByHop = [
   'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization',
@@ -19,19 +20,30 @@ function forwardHeaders(headers: http.IncomingHttpHeaders, upgrade = false) {
   return result;
 }
 
-export function createGateway(resolvePort: (hostname: string) => number | undefined): http.Server {
+export function createGateway(
+  resolvePort: (hostname: string) => number | undefined,
+  metrics?: GatewayMetrics,
+): http.Server {
   function proxy(req: http.IncomingMessage, res: http.ServerResponse, head?: Buffer) {
+    let onHeaders: ReturnType<GatewayMetrics['begin']> | undefined;
+    function writeHead(status: number, headers: http.OutgoingHttpHeaders) {
+      res.writeHead(status, headers);
+      onHeaders?.(res);
+    }
+
     function fail(status: number) {
       if (res.headersSent) return res.destroy();
-      res.writeHead(status, { 'content-type': 'text/plain', connection: 'close' });
+      writeHead(status, { 'content-type': 'text/plain', connection: 'close' });
       res.end(http.STATUS_CODES[status] + '\n');
     }
 
     const host = req.headers.host;
     const match = host?.match(/^([a-z0-9_.-]+|\[[a-f0-9:]+\])(?::\d+)?$/i);
     if (!match || req.headersDistinct.host?.length !== 1) return fail(400);
-    const port = resolvePort(match[1].toLowerCase());
+    const hostname = match[1].toLowerCase();
+    const port = resolvePort(hostname);
     if (!port) return fail(404);
+    onHeaders = metrics?.begin(hostname);
     if (head && req.headers.upgrade?.toLowerCase() !== 'websocket') return fail(400);
 
     const upstream = http.request({
@@ -47,7 +59,7 @@ export function createGateway(resolvePort: (hostname: string) => number | undefi
     upstream.on('error', () => fail(502));
     upstream.on('response', (reply) => {
       reply.on('error', () => res.destroy());
-      res.writeHead(reply.statusCode!, forwardHeaders(reply.headers));
+      writeHead(reply.statusCode!, forwardHeaders(reply.headers));
       reply.pipe(res);
     });
 
@@ -59,7 +71,7 @@ export function createGateway(resolvePort: (hostname: string) => number | undefi
         worker.destroy();
         return fail(502);
       }
-      res.writeHead(101, forwardHeaders(reply.headers, true));
+      writeHead(101, forwardHeaders(reply.headers, true));
       res.flushHeaders();
       res.detachSocket(client);
       client.on('close', () => worker.destroy());

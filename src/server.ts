@@ -5,6 +5,9 @@ import { createConnection } from 'node:net';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createGateway } from './gateway.ts';
+import { startDashboard } from './dashboard.ts';
+import { accessConfig } from './access.ts';
+import { GatewayMetrics } from './metrics.ts';
 import { appName, control, home, hostname, type Bundle } from './project.ts';
 import { recentLogs, start, stop } from './runtime.ts';
 
@@ -17,6 +20,7 @@ interface App {
 
 export interface Command {
   action: string;
+  port?: number;
   name?: string;
   host?: string;
   bundle?: Bundle;
@@ -49,6 +53,7 @@ async function checkSocket() {
 }
 
 export async function serve(port: number) {
+  const access = accessConfig(process.env);
   const domain = process.env.MYFLARE_DOMAIN && hostname(process.env.MYFLARE_DOMAIN, 'MYFLARE_DOMAIN');
   process.umask(0o077);
   mkdirSync(home, { recursive: true, mode: 0o700 });
@@ -60,8 +65,32 @@ export async function serve(port: number) {
   const all = db.prepare('SELECT * FROM apps ORDER BY name');
   const save = db.prepare(`INSERT INTO apps VALUES (?, ?, ?, ?) ON CONFLICT(name) DO UPDATE SET
     host=excluded.host, current=excluded.current, previous=excluded.previous`);
-  const active = new Map<string, Awaited<ReturnType<typeof start>>>();
+  // Never load release bundles, source files or bindings for a dashboard refresh.
+  const inventory = db.prepare('SELECT name, host, previous IS NOT NULL AS rollback FROM apps ORDER BY name');
+  const exists = db.prepare('SELECT 1 FROM apps WHERE name = ?');
+  const active = new Map<string, Awaited<ReturnType<typeof start>> & { startedAt: number }>();
+  const metrics = new GatewayMetrics();
+  const startedAt = Date.now();
+  let dashboard: Awaited<ReturnType<typeof startDashboard>> | undefined;
   let closing = false;
+
+  function appUrl(host: string) {
+    const local = host === 'localhost' || host.endsWith('.localhost') || host === '127.0.0.1';
+    return local ? `http://${host}:${port}` : `https://${host}`;
+  }
+
+  function snapshot() {
+    const apps = inventory.all().map(row => {
+      const host = String(row.host);
+      const runtime = active.get(host);
+      return {
+        name: String(row.name), host, url: appUrl(host), rollback: Boolean(row.rollback),
+        status: runtime ? 'running' : 'stopped', pid: runtime?.child.pid ?? null,
+        startedAt: runtime?.startedAt ?? null, ...metrics.snapshot(host),
+      };
+    });
+    return { apps, startedAt, now: Date.now(), port };
+  }
 
   // Serialize control requests and crash recovery so two processes never own the same SQLite state.
   let pending = Promise.resolve();
@@ -78,7 +107,7 @@ export async function serve(port: number) {
   }
 
   async function launch(app: App) {
-    const runtime = await start(app.name, JSON.parse(app.current));
+    const runtime = { ...await start(app.name, JSON.parse(app.current)), startedAt: Date.now() };
     active.set(app.host, runtime);
     runtime.child.once('exit', () => {
       if (closing || active.get(app.host) !== runtime) return;
@@ -94,7 +123,21 @@ export async function serve(port: number) {
     });
   }
 
+  async function openDashboard(requested?: number) {
+    const listenPort = requested ?? 8788;
+    if (!Number.isInteger(listenPort) || listenPort < 1 || listenPort > 65535) throw new Error('Invalid dashboard port');
+    if (dashboard && requested !== undefined && Number(new URL(dashboard.url).port || 80) !== requested) {
+      throw new Error('Dashboard is already running at ' + new URL(dashboard.url).origin);
+    }
+    dashboard ??= await startDashboard(listenPort, snapshot, name => {
+      if (!exists.get(name)) throw new Error('Unknown app');
+      return recentLogs(name);
+    }, access);
+    return dashboard.url;
+  }
+
   async function run(command: Command) {
+    if (command.action === 'dashboard') return openDashboard(command.port);
     if (command.action === 'list') {
       return (all.all() as unknown as App[]).map(app =>
         [app.name, app.host, active.has(app.host) ? 'running' : 'stopped'].join('\t')
@@ -107,6 +150,7 @@ export async function serve(port: number) {
     if (command.action === 'delete') {
       db.prepare('DELETE FROM apps WHERE name = ?').run(name);
       await halt(old!.host);
+      metrics.remove(old!.host);
       return 'Removed ' + name + '. Data retained in ' + join(home, name);
     }
 
@@ -118,6 +162,7 @@ export async function serve(port: number) {
           throw new Error('Pass --host for a new app or set MYFLARE_DOMAIN when starting myflare serve.');
         }
         const host = hostname(requested ?? `${name}.${domain}`);
+        if (access?.host === host) throw new Error('Hostname reserved for the dashboard: ' + host);
         if (db.prepare('SELECT name FROM apps WHERE host = ? AND name <> ?').get(host, name)) {
           throw new Error('Hostname already assigned: ' + host);
         }
@@ -139,14 +184,13 @@ export async function serve(port: number) {
     try {
       await launch(next);
       save.run(next.name, next.host, next.current, next.previous);
+      if (old && old.host !== next.host) metrics.remove(old.host);
     } catch (error) {
       await halt(next.host);
       if (old) await launch(old);
       throw error;
     }
-    const local = next.host === 'localhost' || next.host.endsWith('.localhost') || next.host === '127.0.0.1';
-    const url = local ? `http://${next.host}:${port}` : `https://${next.host}`;
-    return name + ' is running on ' + url;
+    return name + ' is running on ' + appUrl(next.host);
   }
 
   const admin = createServer(async (req, res) => {
@@ -159,18 +203,26 @@ export async function serve(port: number) {
       res.writeHead(400).end((error as Error).message);
     }
   });
-  const gateway = createGateway(host => active.get(host)?.port);
+  const gateway = createGateway(host => active.get(host)?.port, metrics);
   async function shutdown() {
     if (closing) return;
     closing = true;
     gateway.close();
     admin.close();
     await pending;
+    dashboard?.server.close();
+    dashboard?.server.closeAllConnections();
     await Promise.all([...active.keys()].map(halt));
     db.close();
   }
 
   try {
+    if (access) {
+      if (db.prepare('SELECT 1 FROM apps WHERE host = ?').get(access.host)) {
+        throw new Error('Dashboard hostname already in use by an app: ' + access.host);
+      }
+      await openDashboard();
+    }
     gateway.listen(port, '127.0.0.1');
     await once(gateway, 'listening');
     admin.listen(control);

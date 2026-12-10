@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Myflare · Dashboard</title>
+<link rel="icon" href="data:,">
+<style>
+:root { font: 14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; color:#1d232b; background:#f7f8fa;
+  --muted:#697280; --line:#e3e6ea; --orange:#f56627; --ink:#17202a; font-variant-numeric:tabular-nums }
+* { box-sizing:border-box }
+[hidden] { display:none!important }
+body,h1,h2,h3,p,pre,dl,dd { margin:0 }
+button,input,select { font:inherit; color:inherit }
+button,select,a,tbody tr { cursor:pointer }
+button,a { display:inline-flex; align-items:center; gap:7px; text-decoration:none; color:inherit; border:none; background:none; padding:0; font-weight:550 }
+button:hover,a:hover { color:#c54b17 }
+button:disabled { cursor:wait; opacity:.6 }
+:focus-visible { outline:3px solid #ffb78c; outline-offset:3px }
+svg { width:17px; height:17px; flex:none; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; vertical-align:middle }
+.wrap { width:min(1152px,92%); margin:auto }
+.flex,.spread,.brand,.status,header .wrap,.app,.controls,.measure { display:flex; align-items:center; gap:10px }
+.spread,header .wrap { justify-content:space-between }
+header { background:white; border-bottom:1px solid var(--line) }
+header .wrap { min-height:67px }
+.brand { font-size:21px; font-weight:740; letter-spacing:-.9px }
+.sun { width:27px; aspect-ratio:1; border-radius:50%; background:radial-gradient(circle,#ff6227 33%,transparent 36%),repeating-conic-gradient(#ff6227 0deg 16deg,transparent 16deg 30deg) }
+.brand small { color:#606b78; font-size:14px; letter-spacing:-.2px; font-weight:500; border-left:1px solid #dce0e6; margin-left:8px; padding-left:17px }
+.status { gap:7px; font-size:13px; font-weight:500; color:#535e6d; white-space:nowrap }
+.status:before { content:""; width:7px; height:7px; border-radius:50%; background:#9ba3af }
+.status.running:before { background:#119765; box-shadow:0 0 0 3px #23a97916 }
+.status.stopped:before { background:#e05b42 }
+main { padding:36px 0 32px }
+h1 { font-size:31px; letter-spacing:-1.15px; line-height:1.25; font-weight:670 }
+h2 { font-size:18px; letter-spacing:-.45px; font-weight:630 }
+h3 { font-size:15px; font-weight:600 }
+.muted, footer { color:var(--muted); font-size:13px }
+.title p { margin-top:6px }
+.controls { gap:9px }
+.control,input,select { background:white; border:1px solid #d9dee5; border-radius:8px; padding:0 12px; height:36px; box-shadow:0 1px 2px #16264005; font-weight:500; font-size:13px }
+.control:hover,select:hover { background:#fafafa; border-color:#c7ccd4; color:var(--ink) }
+#auto[aria-pressed=true] svg { color:#13845b }
+.panel { background:white; border:1px solid var(--line); border-radius:14px; box-shadow:0 2px 3px #0f244003 }
+.metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px; margin:24px 0 20px }
+.metric { padding:19px 21px 17px; position:relative }
+.metric p { font-size:13px; font-weight:520; color:#565f6d }
+.metric strong { display:block; font-size:31px; margin-top:9px; letter-spacing:-1px; font-weight:620; line-height:1.24 }
+.metric small { color:#848d99; font-size:18px; font-weight:460; letter-spacing:0 }
+.measure { position:absolute; right:19px; top:18px; width:31px; height:31px; border-radius:9px; justify-content:center; background:#fff0e7; color:#dc561b }
+.metric:first-child .measure { background:#e4f7ef; color:#078557 }
+.metric:nth-child(3) .measure { background:#fef0ee; color:#d55241 }
+.metric:last-child .measure { background:#eeedfe; color:#6553c7 }
+.traffic { margin-bottom:20px; padding:20px 23px }
+.ranges { display:flex; border:1px solid var(--line); border-radius:8px; padding:3px; gap:2px }
+.ranges button { padding:3px 11px; color:var(--muted); font-size:12px; border-radius:5px }
+.ranges [aria-pressed=true] { color:#202833; background:#eff1f5 }
+#plot { height:124px; margin:26px 0 25px 39px; position:relative; border-bottom:1px solid var(--line) }
+.gridline { position:absolute; width:100%; border-top:1px dashed var(--line); pointer-events:none }
+.gridline span { position:absolute; right:calc(100% + 11px); transform:translateY(-55%); color:var(--muted); font-size:11px }
+.bars { display:flex; height:100%; position:relative; justify-content:space-evenly }
+.bucket { flex:1; display:flex; justify-content:center; align-items:end; min-width:0; position:relative }
+.bucket:hover { background:#fff6ed }
+.bucket i { width:65%; max-width:55px; background:#ff783f; border-radius:4px 4px 0 0 }
+.bucket:hover i { background:#e45319 }
+.bucket span { position:absolute; top:calc(100% + 7px); color:var(--muted); font-size:11px; white-space:nowrap }
+.bucket::after { display:none; position:absolute; bottom:75%; background:var(--ink); color:white; font-size:12px; border-radius:6px; padding:5px 9px; z-index:1; white-space:nowrap; content:attr(aria-label) }
+.bucket:hover::after,.bucket:focus-visible::after { display:block }
+.bucket:nth-child(-n+4)::after { left:0 }
+.bucket:nth-last-child(-n+4)::after { right:0 }
+#quiet { position:absolute; inset:0; display:grid; place-content:center; color:var(--muted); background:#ffffffbf; pointer-events:none }
+.traffic .muted { margin-left:9px; font-size:12px; font-weight:400 }
+.apps { overflow:hidden }
+.tablebar { padding:18px 22px; gap:16px; flex-wrap:wrap }
+#total { background:#f0f2f5; color:#5e6776; font-size:12px; border-radius:6px; padding:2px 7px }
+.search { display:flex; align-items:center; position:relative }
+.search svg { position:absolute; left:11px; color:#858d99; width:16px }
+input { width:210px; font-weight:400; padding-left:34px }
+table { width:100%; border-collapse:collapse; text-align:left; font-size:13px }
+th,td { padding:15px 14px; border-top:1px solid #e9ebef; white-space:nowrap }
+th { padding-block:10px; font-size:12px; font-weight:510; background:#fafbfc; color:#657080 }
+th:first-child,td:first-child { padding-left:23px; width:28% }
+th:last-child,td:last-child { padding-right:23px; text-align:right }
+td:last-child { color:#6c7787 }
+tbody tr:hover { background:#fafbfc }
+.app { gap:12px }
+.app button { font-size:14px; font-weight:610; letter-spacing:-.15px; overflow-wrap:anywhere; white-space:normal; text-align:left }
+.app div { min-width:0 }
+.app a { display:flex; width:fit-content; font-weight:400; font-size:12px; color:var(--muted); gap:3px; overflow-wrap:anywhere; white-space:normal }
+.app a:hover { color:#ca4d16 }
+.app a svg { width:12px }
+.tile { border-radius:10px; width:36px; height:36px; display:grid; place-items:center; background:#f1f3f7; color:#556175; flex:none }
+.tile svg { width:20px; height:20px }
+td .status { display:inline-flex; padding:3px 10px; border-radius:20px; font-size:12px; background:#fff1ed; color:#b93e22 }
+td .status.running { color:#097552; background:#eaf8f1 }
+td .status:before { box-shadow:none!important; width:6px; height:6px }
+.alert { color:#bd3629 }
+#empty { text-align:center; padding:45px 15px; color:var(--muted) }
+footer { display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; padding:16px 2px; font-size:12px }
+#warning { background:#fff3e4; border:1px solid #ffdfab; padding:12px; border-radius:8px; color:#8e481a; margin:16px 0 }
+#login { max-width:460px; margin:13vh auto; padding:32px }
+#login p { color:var(--muted); margin-top:13px }
+#login code { background:#f3f4f6; display:block; margin-top:16px; padding:12px; border-radius:8px }
+dialog { padding:0; margin:0 0 0 auto; width:min(510px,100%); max-width:none; height:100dvh; max-height:none; border:0; box-shadow:-6px 0 36px #15202d19; color:inherit }
+dialog::backdrop { background:#1220354a }
+.drawer { padding:28px }
+.drawer h2 { font-size:23px; overflow-wrap:anywhere }
+#external { color:#b54616; overflow-wrap:anywhere; font-weight:500; margin:6px 0 22px }
+#close { padding:8px }
+dl { margin:15px 0 24px; display:grid; grid-template-columns:1fr 1fr; gap:20px 12px; border-block:1px solid var(--line); padding:20px 0 }
+dd { font-weight:560; margin-top:3px }
+dt { font-size:12px; color:var(--muted) }
+pre { white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.7 ui-monospace,monospace; margin:12px 0; border-radius:10px; padding:16px; background:#19212d; color:#dfe6ef; min-height:160px; max-height:46vh; overflow:auto }
+@media(max-width:920px) {
+  .metrics { gap:10px }.metric { padding:16px }.measure { right:10px; top:12px; width:25px; height:25px }
+  td,th { padding-inline:9px }
+  .tile { display:none }
+}
+@media(max-width:780px) {
+  main { padding-top:24px }.metrics { grid-template-columns:1fr 1fr; margin-top:16px }
+  h1 { font-size:27px }.metric strong { font-size:27px }.title { align-items:start }
+  .traffic,.tablebar { padding:16px }
+  .tablebar .controls { width:100% }.search { flex:1 }input { width:100%; min-width:0 }
+  table,tbody { display:block }thead { display:none }
+  tbody tr { padding:16px; display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); align-items:center; border-top:1px solid var(--line); gap:14px 4px }
+  td { border:none; padding:0; font-size:13px; white-space:normal }
+  td:first-child { grid-column:1/4; padding:0; width:auto }
+  td:nth-child(2) { justify-self:end }
+  td[data-label]::before { content:attr(data-label); font-size:11px; color:var(--muted); display:block; margin-bottom:3px }
+  td:nth-child(7),td:nth-child(8) { display:none }.tile { display:grid }
+  .brand small { display:none }
+}
+@media(max-width:540px) {
+  .title { flex-wrap:wrap; gap:15px }
+  .title .controls { width:100% }.title .controls button { justify-content:center; flex:1 }
+  .metric { padding:14px }.metric p { font-size:12px }.metric strong { font-size:25px }
+  .measure { width:21px; height:21px; right:10px; top:12px; border-radius:6px }.measure svg { width:13px }
+  .traffic .muted { display:none }.ranges button { padding-inline:7px }
+  #plot { height:105px; margin-left:30px; margin-right:8px }
+  .bucket:first-child span { left:0 }.bucket:last-child span { right:0 }
+  .bucket::after { display:none!important }
+  .drawer { padding:21px }.tile { display:none }
+  h2 { font-size:16px }.brand { font-size:19px }.sun { width:23px }
+}
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+  <symbol id="box" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zm0 20V12L3 7m9 5 9-5M7.5 4.5l9 5"/></symbol>
+  <symbol id="pulse" viewBox="0 0 24 24"><path d="M2 12h5L10 3l4 18 3-9h5"/></symbol>
+  <symbol id="warning-icon" viewBox="0 0 24 24"><path d="M10.4 4a1.9 1.9 0 0 1 3.2 0l8.2 14.1a1.9 1.9 0 0 1-1.6 2.9H3.8a1.9 1.9 0 0 1-1.6-2.9zM12 9v4m0 4h.01"/></symbol>
+  <symbol id="plug" viewBox="0 0 24 24"><path d="m14 4 6 6m-6-3 4-4m-1 7 4-4m-7 4-3 3m-1-3 3-3m-9 7 6 6m-3-6-4 4m7-1-4 4M6 12l6 6 2-2a4.2 4.2 0 0 0-6-6z"/></symbol>
+  <symbol id="reload" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-2 8M20 4v6h-6"/></symbol>
+  <symbol id="out" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></symbol>
+  <symbol id="find" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+</svg>
+<header><div class="wrap"><div class="brand"><span class="sun"></span>Myflare<small>Dashboard</small></div>
+  <span id="connection" class="status" role="status">Connecting</span></div></header>
+<main class="wrap">
+  <section class="panel" id="login" hidden>
+    <h2>Administrator access required</h2>
+    <p id="instructions">Run this command on the machine hosting Myflare to open a private dashboard session.</p>
+    <code id="command">myflare dashboard</code>
+    <button id="sign-in" class="control" hidden>Sign in again</button>
+  </section>
+  <div id="warning" role="alert" hidden></div>
+  <div id="content" hidden>
+    <div class="spread title">
+      <div><h1>Overview</h1><p id="uptime" class="muted"></p></div>
+      <div class="controls">
+        <button class="control" id="auto" aria-pressed="true"><svg><use href="#pulse"/></svg><span>Auto-refresh · 5s</span></button>
+        <button class="control" id="refresh"><svg><use href="#reload"/></svg>Refresh</button>
+      </div>
+    </div>
+    <div class="metrics">
+      <div class="panel metric"><p>Running apps</p><span class="measure"><svg><use href="#box"/></svg></span><strong><span id="running"></span> <small id="deployed"></small></strong></div>
+      <div class="panel metric"><p>Requests</p><span class="measure"><svg><use href="#pulse"/></svg></span><strong id="requests"></strong></div>
+      <div class="panel metric"><p>Server errors</p><span class="measure"><svg><use href="#warning-icon"/></svg></span><strong id="errors"></strong></div>
+      <div class="panel metric"><p>WebSockets</p><span class="measure"><svg><use href="#plug"/></svg></span><strong id="sockets"></strong></div>
+    </div>
+    <section class="panel traffic">
+      <div class="spread"><h2>Traffic<span class="muted">Requests per minute</span></h2>
+        <div class="ranges" aria-label="Traffic window" role="group"><button data-range="5">5m</button><button data-range="15">15m</button><button data-range="30" aria-pressed="true">30m</button></div>
+      </div>
+      <div id="plot" role="group" aria-label="Requests per minute"></div>
+    </section>
+    <section class="panel apps">
+      <div class="spread tablebar">
+        <div class="flex"><h2>Applications</h2><span id="total"></span></div>
+        <div class="controls">
+          <label class="search"><svg><use href="#find"/></svg><input id="search" type="search" placeholder="Search applications" aria-label="Search apps or domains"></label>
+          <select id="status" aria-label="Filter by status"><option value="">All statuses</option><option value="running">Running</option><option value="stopped">Stopped</option></select>
+        </div>
+      </div>
+      <table><thead><tr><th>Application</th><th>Status</th><th>Uptime</th><th>Requests</th><th>5xx</th><th title="Average time to response headers">Avg latency</th><th>WebSockets</th><th aria-label="Details"></th></tr></thead><tbody></tbody></table>
+      <p id="empty" hidden></p>
+    </section>
+    <footer><span>Totals since gateway start · Read-only</span><span id="updated"></span></footer>
+  </div>
+</main>
+<dialog aria-labelledby="app-name">
+  <section class="drawer">
+    <div class="spread"><h2 id="app-name"></h2><button id="close" aria-label="Close details"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div>
+    <a id="external" rel="noopener noreferrer" target="_blank"><span></span><svg><use href="#out"/></svg></a>
+    <div id="state" class="status"></div><dl></dl>
+    <div class="spread"><h3>Worker logs</h3><span class="muted">Last 50 lines</span></div>
+    <pre id="logs" tabindex="0"></pre>
+    <p class="muted">Includes workerd output and messages logged by the application.</p>
+  </section>
+</dialog>
+<script>
+'use strict';
+const $ = selector => document.querySelector(selector);
+const local = location.hostname === '127.0.0.1';
+let token;
+if (local) {
+  token = location.hash.slice(1) || sessionStorage.getItem('myflare');
+  if (token) sessionStorage.setItem('myflare', token);
+  history.replaceState(null, '', '/');
+}
+let data, selected, refreshing = false, auto = true, range = 30, logsRequest;
+const count = n => n.toLocaleString('en-US');
+const clock = ms => new Date(ms).toLocaleTimeString('en-GB', {hour:'2-digit', minute:'2-digit'});
+const sum = key => data.apps.reduce((n, app) => n + app[key], 0);
+const latency = app => app.avgMs == null ? '—' : app.avgMs.toFixed(1) + ' ms';
+const status = app => app.status === 'running' ? 'Running' : 'Stopped';
+const drawer = $('dialog');
+function duration(start) {
+  if (!start) return '—';
+  const sec = Math.max(0, Math.floor((data.now - start) / 1000));
+  if (sec < 60) return sec + 's';
+  if (sec < 3600) return Math.floor(sec/60) + 'm ' + sec%60 + 's';
+  if (sec < 86400) return Math.floor(sec/3600) + 'h ' + Math.floor(sec/60)%60 + 'm';
+  return Math.floor(sec/86400) + 'd ' + Math.floor(sec/3600)%24 + 'h';
+}
+function element(tag, text, cls) {
+  const el = document.createElement(tag);
+  if (text !== undefined) el.textContent = text;
+  if (cls) el.className = cls;
+  return el;
+}
+function icon(id) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  const use = document.createElementNS(ns, 'use');
+  use.setAttribute('href', '#' + id);
+  svg.setAttribute('aria-hidden', 'true');
+  svg.append(use);
+  return svg;
+}
+function connection(text, cls) {
+  $('#connection').textContent = text;
+  $('#connection').className = 'status ' + cls;
+}
+function signIn() {
+  auto = false;
+  if (drawer.open) drawer.close();
+  data = undefined;
+  $('tbody').replaceChildren();
+  $('#logs').textContent = '';
+  $('#content').hidden = $('#warning').hidden = true;
+  $('#login').hidden = false;
+  connection('Signed out', '');
+  if (local) sessionStorage.removeItem('myflare');
+  else {
+    $('#command').hidden = true;
+    $('#instructions').textContent = 'Sign in with your authorized Cloudflare account to continue.';
+    $('#sign-in').hidden = false;
+    $('#sign-in').onclick = () => location.reload();
+  }
+}
+async function api(path) {
+  const res = await fetch(path, {
+    headers: local ? { Authorization: 'Bearer ' + token } : {},
+    redirect:'manual', cache:'no-store', signal:AbortSignal.timeout(8000),
+  });
+  if (res.status === 401 || res.status === 403 || res.type === 'opaqueredirect') {
+    signIn();
+    throw new Error('Authorization needed');
+  }
+  if (!res.ok) throw new Error('Could not read dashboard data');
+  return res.json();
+}
+function plot() {
+  const chart = $('#plot');
+  const totals = Array.from({length:range}, (_, i) => data.apps.reduce((n, a) => n + a.minutes[i + 30 - range], 0));
+  const max = Math.max(...totals);
+  const scale = Math.max(1, Math.pow(10, Math.floor(Math.log10(max || 1)) - 1));
+  const step = Math.max(1, Math.ceil(max / (3 * scale)) * scale);
+  const compact = new Intl.NumberFormat('en', {notation:'compact', maximumFractionDigits:1});
+  chart.replaceChildren();
+  for (let i = 0; i <= 3; i++) {
+    const line = element('div', undefined, 'gridline');
+    line.style.bottom = (i * 100 / 3) + '%';
+    line.append(element('span', compact.format(i * step)));
+    chart.append(line);
+  }
+  const bars = element('div', undefined, 'bars');
+  const tick = matchMedia('(max-width:540px)').matches ? 2 : 4;
+  const labels = Array.from({length:tick + 1}, (_, i) => Math.round(i * (range - 1) / tick));
+  totals.forEach((n, i) => {
+    const time = clock(data.now - (range - 1 - i) * 60000);
+    const bar = element('div', undefined, 'bucket');
+    bar.setAttribute('role', 'img');
+    bar.setAttribute('aria-label', time + ' · ' + count(n) + (n === 1 ? ' request' : ' requests'));
+    const fill = element('i');
+    fill.style.height = (n * 100 / (step * 3)) + '%';
+    bar.append(fill);
+    if (labels.includes(i)) bar.append(element('span', i === range-1 ? 'Now' : time));
+    bars.append(bar);
+  });
+  chart.append(bars);
+  if (!max) {
+    const message = element('p', 'No requests in the last ' + range + ' minutes');
+    message.id = 'quiet';
+    chart.append(message);
+  }
+}
+function table() {
+  const term = $('#search').value.trim().toLowerCase();
+  const filter = $('#status').value;
+  const items = data.apps.filter(app => (!filter || app.status === filter) &&
+    (app.name.includes(term) || app.host.includes(term)));
+  const previousFocus = document.activeElement?.dataset.app;
+  const body = $('tbody');
+  body.replaceChildren();
+  $('#total').textContent = items.length;
+  $('#empty').hidden = !!items.length;
+  $('#empty').textContent = data.apps.length ? 'No applications match your filters.' : 'Deploy your first Worker with myflare deploy.';
+  for (const app of items) {
+    const row = body.insertRow();
+    const name = element('button', app.name);
+    name.dataset.app = app.name;
+    name.setAttribute('aria-label', 'View ' + app.name + ' details and logs');
+    const tile = element('span', undefined, 'tile');
+    tile.append(icon('box'));
+    const link = element('a', app.host);
+    link.append(icon('out'));
+    link.href = app.url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    const info = element('div');
+    info.append(name, link);
+    const first = element('div', undefined, 'app');
+    first.append(tile, info);
+    row.insertCell().append(first);
+    row.insertCell().append(element('span', status(app), 'status ' + app.status));
+    const values = [duration(app.startedAt), count(app.requests), count(app.errors), latency(app), count(app.sockets)];
+    values.forEach((value, i) => {
+      const cell = row.insertCell();
+      cell.textContent = value;
+      cell.dataset.label = ['Uptime','Requests','5xx','Avg latency','Sockets'][i];
+      if (i === 2 && app.errors) cell.className = 'alert';
+    });
+    row.insertCell().append(icon('arrow'));
+    row.onclick = event => {
+      if (event.target.closest('a')) return;
+      selected = app.name;
+      $('#logs').textContent = 'Reading logs…';
+      drawer.showModal();
+      details();
+    };
+    if (previousFocus === app.name) name.focus({preventScroll:true});
+  }
+}
+async function details() {
+  const app = data.apps.find(a => a.name === selected);
+  if (!app) return drawer.close();
+  $('#app-name').textContent = app.name;
+  $('#external').href = app.url;
+  $('#external span').textContent = app.host;
+  $('#state').textContent = status(app);
+  $('#state').className = 'status ' + app.status;
+  const fields = [
+    ['Process ID', app.pid || '—'], ['Uptime', duration(app.startedAt)],
+    ['Requests', count(app.requests)], ['Server errors (5xx)', count(app.errors)],
+    ['Avg. time to headers', latency(app)], ['Open WebSockets', count(app.sockets)],
+    ['Last request', app.lastRequestAt ? new Date(app.lastRequestAt).toLocaleString('en-GB') : 'None yet'],
+    ['Previous release', app.rollback ? 'Available' : 'None'],
+  ];
+  $('dl').replaceChildren(...fields.map(([key, value]) => {
+    const field = element('div');
+    field.append(element('dt', key), element('dd', value));
+    return field;
+  }));
+  const request = logsRequest = api('/api/apps/' + encodeURIComponent(app.name) + '/logs');
+  try {
+    const {logs} = await request;
+    if (request !== logsRequest || !drawer.open) return;
+    const pre = $('#logs');
+    const follow = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 4;
+    const text = logs || 'No log entries yet.';
+    if (pre.textContent !== text) {
+      pre.textContent = text;
+      if (follow) pre.scrollTop = pre.scrollHeight;
+    }
+  } catch {
+    if (request === logsRequest) $('#logs').textContent = 'Logs unavailable. Try refreshing.';
+  }
+}
+async function refresh() {
+  if (refreshing || !$('#login').hidden) return;
+  refreshing = $('#refresh').disabled = true;
+  try {
+    data = await api('/api/apps');
+    $('#content').hidden = false;
+    $('#warning').hidden = true;
+    connection('Gateway online', 'running');
+    $('#uptime').textContent = 'Gateway port ' + data.port + '  ·  Up for ' + duration(data.startedAt);
+    $('#running').textContent = data.apps.filter(a => a.status === 'running').length;
+    $('#deployed').textContent = '/ ' + data.apps.length;
+    for (const key of ['requests', 'errors', 'sockets']) $('#' + key).textContent = count(sum(key));
+    $('#updated').textContent = 'Updated ' + new Date(data.now).toLocaleTimeString('en-GB');
+    plot();
+    table();
+    if (drawer.open) await details();
+  } catch {
+    if ($('#login').hidden) {
+      connection('Disconnected', 'stopped');
+      $('#warning').textContent = data ? 'Gateway unavailable. Showing the last successful reading.' : 'Could not reach the gateway. Reopen the dashboard if the gateway has restarted.';
+      $('#warning').hidden = false;
+    }
+  } finally { refreshing = $('#refresh').disabled = false; }
+}
+$('#close').onclick = () => drawer.close();
+drawer.onclose = () => { selected = logsRequest = undefined; $('#logs').textContent = ''; };
+drawer.onclick = event => { if (event.target === drawer && event.clientX < drawer.getBoundingClientRect().left) drawer.close(); };
+$('#search').oninput = $('#status').onchange = table;
+$('#refresh').onclick = refresh;
+$('#auto').onclick = () => {
+  auto = !auto;
+  $('#auto').setAttribute('aria-pressed', auto);
+  $('#auto span').textContent = auto ? 'Auto-refresh · 5s' : 'Auto-refresh off';
+  if (auto) refresh();
+};
+document.querySelectorAll('[data-range]').forEach(button => {
+  button.onclick = () => {
+    range = Number(button.dataset.range);
+    for (const item of document.querySelectorAll('[data-range]')) item.setAttribute('aria-pressed', item === button);
+    plot();
+  };
+});
+function tick() { if (auto && !document.hidden) refresh(); }
+document.addEventListener('visibilitychange', tick);
+setInterval(tick, 5000);
+if (local && !token) signIn(); else refresh();
+</script>
+</body>
+</html>

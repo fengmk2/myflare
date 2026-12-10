@@ -1,13 +1,15 @@
 #!/usr/bin/env node
+import { execFile } from 'node:child_process';
 import { request } from 'node:http';
 import { resolve } from 'node:path';
-import { parseArgs } from 'node:util';
+import { parseArgs, promisify } from 'node:util';
 import { appName, bundle, control, hostname } from './project.ts';
 import type { Command } from './server.ts';
 
 const usage = `Myflare — self-host Workers on your machine
 
   myflare serve [--port 8787]
+  myflare dashboard [--port 8788] [--no-open]
   myflare deploy [directory] [--host <hostname>] [--name <app>] [--void]
   myflare list
   myflare logs <app>
@@ -19,7 +21,7 @@ Set MYFLARE_HOME to use a separate app registry and data directory.
 Start the server with MYFLARE_DOMAIN=example.com to assign <app>.example.com
 to new apps. Redeployments keep the current hostname unless you pass --host.`;
 
-async function send(command: Command) {
+async function send(command: Command, print = true) {
   const payload = JSON.stringify(command);
   const result = await new Promise<string>((accept, reject) => {
     const req = request({
@@ -40,23 +42,39 @@ async function send(command: Command) {
     });
     req.end(payload);
   });
-  console.log(result);
+  if (print) console.log(result);
+  return result;
 }
 
 async function main() {
   const { positionals: [action, target, ...extra], values } = parseArgs({
     options: {
       host: { type: 'string' }, name: { type: 'string' }, port: { type: 'string' },
+      'no-open': { type: 'boolean' },
       void: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
     },
     allowPositionals: true,
   });
   if (!action || values.help) return console.log(usage);
   if (extra.length || (action !== 'deploy' && (values.host || values.name || values.void)) ||
-      (action !== 'serve' && values.port) || (['serve', 'list'].includes(action) && target)) {
+      (!['serve', 'dashboard'].includes(action) && values.port !== undefined) ||
+      (action !== 'dashboard' && values['no-open']) || (['serve', 'list', 'dashboard'].includes(action) && target)) {
     throw new Error(usage);
   }
   switch (action) {
+    case 'dashboard': {
+      const port = values.port === undefined ? undefined : Number(values.port);
+      if (port !== undefined && (!Number.isInteger(port) || port < 1 || port > 65535)) throw new Error('Invalid port');
+      const url = await send({ action, port }, false);
+      if (values['no-open']) return console.log(url);
+      try {
+        await promisify(execFile)(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], { timeout: 10000 });
+        console.log('Opened the private dashboard at ' + new URL(url).origin);
+      } catch {
+        throw new Error('Could not open a browser. Run myflare dashboard --no-open to get a private access link.');
+      }
+      return;
+    }
     case 'serve': {
       const port = Number(values.port ?? 8787);
       if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid port');

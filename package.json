@@ -1,16 +1,26 @@
 {
   "name": "myflare",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Self-host your Workers and Durable Objects on one machine with workerd.",
   "type": "module",
   "license": "MIT",
-  "repository": { "type": "git", "url": "git+https://github.com/fengmk2/myflare.git" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fengmk2/myflare.git"
+  },
   "homepage": "https://github.com/fengmk2/myflare#readme",
-  "bin": { "myflare": "./dist/cli.js" },
-  "files": ["dist", "examples/counter"],
-  "engines": { "node": ">=24.11.0" },
+  "bin": {
+    "myflare": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "examples/counter"
+  ],
+  "engines": {
+    "node": ">=24.11.0"
+  },
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && cp src/dashboard.html dist/dashboard.html",
     "prepare": "npm run build",
     "test": "npm run build && node --test test/*.test.ts",
     "start": "node dist/cli.js serve"
@@ -18,6 +28,7 @@
   "dependencies": {
     "@cloudflare/build-output-utils": "1.0.0",
     "esbuild": "0.28.2",
+    "jose": "6.3.1",
     "jsonc-parser": "3.3.1",
     "workerd": "1.20261208.1"
   },

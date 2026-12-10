@@ -108,6 +108,48 @@ test('reject a wildcard as the server domain', async t => {
   await assert.rejects(fixture(t, '*.example.com'), /Invalid DNS hostname for MYFLARE_DOMAIN/);
 });
 
+test('private dashboard tracks app traffic and revokes log access on delete', { timeout: 30_000 }, async t => {
+  const { cli, host, call, port } = await fixture(t);
+  const { stdout } = await cli('dashboard', '--port', String(await freePort()), '--no-open');
+  const { origin, hash } = new URL(stdout.trim());
+  const logs = '/api/apps/counter/logs';
+  async function api(path = '/api/apps', status = 200) {
+    const response = await fetch(origin + path, {
+      headers: { Authorization: 'Bearer ' + hash.slice(1) },
+    });
+    assert.equal(response.status, status);
+    return response.json();
+  }
+  for (const path of ['/api/apps', logs]) {
+    const response = await fetch(origin + path);
+    assert.equal(response.status, 401);
+    await response.body?.cancel();
+  }
+  assert.deepEqual((await api()).apps, []);
+  await cli('deploy', 'examples/counter', '--host', host);
+  await call('/health');
+  const snapshot = await api();
+  assert.equal(snapshot.port, port);
+  assert.equal(snapshot.apps.length, 1);
+  const [app] = snapshot.apps;
+  assert.equal(app.name, 'counter');
+  assert.equal(app.host, host);
+  assert.equal(app.status, 'running');
+  assert.equal(app.requests, 1);
+  assert.equal(app.minutes.reduce((sum: number, n: number) => sum + n, 0), 1);
+  assert.doesNotMatch(JSON.stringify(snapshot), /"(current|previous|bundle|config|source|vars|assets)":/);
+  assert.equal((await api(logs)).logs.trim(), (await cli('logs', 'counter')).stdout.trim());
+  await call('/api/apps', 'GET', host, 404);
+  await call(logs, 'GET', host, 404);
+  await cli('restart', 'counter');
+  const [restarted] = (await api()).apps;
+  assert.equal(restarted.status, 'running');
+  assert.notEqual(restarted.pid, app.pid);
+  await cli('delete', 'counter');
+  assert.deepEqual((await api()).apps, []);
+  await api(logs, 404);
+});
+
 test('shared counter broadcasts to both WebSockets and catches up a reconnecting client', { timeout: 30_000 }, async t => {
   const { cli, port, call } = await fixture(t);
   const host = '127.0.0.1';
