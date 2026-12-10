@@ -2,7 +2,25 @@
 
 Run Cloudflare Workers and SQLite-backed Durable Objects on your own Mac or Linux server. Myflare sends HTTP and WebSocket traffic to a separate [workerd](https://workerd.dev/) process for each app, using the request hostname to choose the app.
 
-[Try the live counter](https://myflare.fengmk2.com) · [Read the example Worker](examples/counter/index.js)
+[Try the Void playground](https://void-demo.render.vip) · [Try the live counter](https://myflare.fengmk2.com) · [Read the example Worker](https://github.com/fengmk2/myflare/tree/main/examples/counter)
+
+## Install the CLI
+
+Use Node.js 24.11 or later on macOS or Linux. Start the local gateway in one terminal.
+
+```sh
+npm install -g myflare
+myflare serve
+```
+
+In your Worker project directory, deploy from a second terminal.
+
+```sh
+myflare deploy . --host demo.localhost
+myflare list
+```
+
+Open [demo.localhost:8787](http://demo.localhost:8787). For a Void app, build first and run `myflare deploy . --void --host demo.localhost`. To assign a public subdomain to every new app, configure [wildcard routing](#wildcard-routing).
 
 ## Run the counter locally
 
@@ -64,7 +82,7 @@ Myflare registers routes locally. For public HTTPS, set up [wildcard DNS and tun
 
 ## Deploy a Void app
 
-Keep the default Cloudflare target and run the app's normal production build. Myflare reads the [Cloudflare build output](https://void.cloud/guide/deployment) in `.cloudflare/output/v1` using Cloudflare's build output reader. The [example](examples/void) uses Void 1.14.0 and Vite 8.4.2. Use Node.js 24.22+ on the 24.x line or 26.12+ for the Void build.
+Keep the default Cloudflare target and run the app's normal production build. Myflare reads the [Cloudflare build output](https://void.cloud/guide/deployment) in `.cloudflare/output/v1` using Cloudflare's build output reader. The [example](https://github.com/fengmk2/myflare/tree/main/examples/void) uses Void 1.14.0 and Vite 8.4.2. Use Node.js 24.22+ on the 24.x line or 26.12+ for the Void build.
 
 With the Myflare gateway running, try this from the repository root.
 
