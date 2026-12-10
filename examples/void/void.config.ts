@@ -5,7 +5,7 @@ export default defineConfig({
     name: 'void-demo',
     vars: {
       DEMO_NAME: 'Myflare',
-      DEMO_OPTIONS: { languages: ['en', 'zh'], maxLength: 256 },
+      DEMO_OPTIONS: { tones: ['casual', 'formal'], maxLength: 256 },
     },
   },
 });

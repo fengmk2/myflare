@@ -60,18 +60,18 @@ function update() {
     link.setAttribute('aria-current', String(check === current));
     if (link.dataset.state === state) continue;
     link.dataset.state = state;
-    const status = { busy: '测试中', idle: '待测试', pass: '通过', fail: '失败' }[state];
+    const status = { busy: 'Running', idle: 'Ready', pass: 'Passed', fail: 'Failed' }[state];
     link.setAttribute('aria-label', check.title + ' · ' + status);
     link.lastElementChild!.replaceChildren(icon({
       busy: LoaderCircle, idle: CircleDashed, pass: CircleCheck, fail: CircleX,
     }[state], 15));
     picker.querySelector('option[value="' + check.id + '"]')!.textContent = check.title + ' · ' + status;
   }
-  $('#stats').textContent = passed + ' / ' + checks.length + ' 通过' + (failed ? '  ·  ' + failed + ' 失败' : '');
+  $('#stats').textContent = passed + ' / ' + checks.length + ' passed' + (failed ? '  ·  ' + failed + ' failed' : '');
   all.disabled = batch || !!pending.size;
-  all.replaceChildren(icon(batch ? LoaderCircle : Play), batch ? '测试中…' : '运行全部');
+  all.replaceChildren(icon(batch ? LoaderCircle : Play), batch ? 'Running…' : 'Run all');
   send.disabled = batch || pending.has(current);
-  send.replaceChildren(icon(pending.has(current) ? LoaderCircle : Send), pending.has(current) ? '请求中' : '发送请求');
+  send.replaceChildren(icon(pending.has(current) ? LoaderCircle : Send), pending.has(current) ? 'Sending' : 'Send request');
   document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('#fields input, #fields select')
     .forEach(input => { input.disabled = send.disabled; });
   renderResponse();
@@ -108,14 +108,14 @@ function renderResponse() {
     el.setAttribute('aria-pressed', String(el.dataset.tab === tab)));
   const state = $('#status');
   state.dataset.state = !result ? 'idle' : result.ok ? 'pass' : 'fail';
-  state.textContent = busy ? '请求中…' : result?.status ?? '等待发送';
+  state.textContent = busy ? 'Sending…' : result?.status ?? 'Ready';
   if (result) state.prepend(icon(result.ok ? CircleCheck : CircleX, 14));
   $('#elapsed').textContent = result ? result.ms + ' ms' : '';
   displayed = tab === 'snippet' ? snippet(current, inputs.get(current)!)
     : tab === 'headers' ? result?.headers ?? '' : result?.body ?? pending.get(current) ?? '';
-  renderCode(displayed || (busy ? '正在等待响应…' : !result ? '发送请求后查看结果' : tab === 'body' ? '（空响应体）' : '（无响应头）'));
+  renderCode(displayed || (busy ? 'Waiting for response…' : !result ? 'Send a request to see the result.' : tab === 'body' ? '(Empty response body)' : '(No response headers)'));
   button('#copy').disabled = !displayed;
-  $('#details').textContent = result?.details ?? (result && !result.ok ? '验证失败，请检查响应内容和请求参数。' : '');
+  $('#details').textContent = result?.details ?? (result && !result.ok ? 'Check failed. Review the response and request parameters.' : '');
   const frame = $<HTMLIFrameElement>('iframe');
   frame.hidden = !(current.id === 'render' && result?.ok && tab === 'body');
   if (!frame.hidden && frame.srcdoc !== displayed) frame.srcdoc = displayed;
@@ -133,13 +133,15 @@ function fields() {
   const values = inputs.get(current)!;
   for (const field of current.fields ?? []) {
     const label = document.createElement('label');
-    label.append(field.label + ' ');
-    const key = document.createElement('code');
-    key.textContent = field.key;
-    label.append(key);
+    label.append(field.label);
+    if (field.label.toLowerCase() !== field.key) {
+      const key = document.createElement('code');
+      key.textContent = field.key;
+      label.append(key);
+    }
     const input = document.createElement(field.options ? 'select' : 'input');
     if (input instanceof HTMLSelectElement) {
-      for (const value of field.options!) input.add(new Option(value === 'zh' ? '中文' : value === 'en' ? 'English' : value, value));
+      for (const value of field.options!) input.add(new Option(value[0].toUpperCase() + value.slice(1), value));
     } else {
       input.maxLength = field.max ?? 64;
       input.required = true;
@@ -151,7 +153,7 @@ function fields() {
       values[field.key] = input.value;
       if (input instanceof HTMLInputElement) {
         const invalid = !input.value.trim() || current.id === 'greet' && /^\.{1,2}$/.test(input.value.trim());
-        input.setCustomValidity(invalid ? '请输入有效内容' : '');
+        input.setCustomValidity(invalid ? 'Enter a valid value.' : '');
       }
       results.delete(current);
       address();
@@ -233,7 +235,7 @@ $('#copy').onclick = async () => {
     range.selectNodeContents($('#output'));
     getSelection()?.removeAllRanges();
     getSelection()?.addRange(range);
-    $('#details').textContent = '已选中内容，请用系统快捷键复制。';
+    $('#details').textContent = 'Text selected. Use your keyboard shortcut to copy it.';
   }
 };
 window.addEventListener('hashchange', select);

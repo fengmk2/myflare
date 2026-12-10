@@ -15,8 +15,8 @@ export type Check = {
   verify?: (reply: Reply, v: Values) => boolean;
   variants?: Values[];
 };
-const name = { key: 'name', label: '姓名', initial: 'Luna', max: 64 };
-const message = { key: 'message', label: '消息', initial: 'Hello, Myflare! 👋', max: 256 };
+const name = { key: 'name', label: 'Name', initial: 'Luna', max: 64 };
+const message = { key: 'message', label: 'Message', initial: 'Hello, Myflare! 👋', max: 256 };
 const get = (path: string) => () => ({ path });
 const hello = (data: any) => data?.message === 'Hello from Void';
 const sample = (data: any) => data?.source === 'static' && data.framework === 'Void'
@@ -24,31 +24,31 @@ const sample = (data: any) => data?.source === 'static' && data.framework === 'V
 const methods = ['GET', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
 
 export const groups: { title: string; items: Check[] }[] = [
-  { title: '路由与请求', items: [
+  { title: 'Routes and requests', items: [
     {
-      id: 'greet', title: '动态路由', icon: Route, file: 'routes/api/greet/[name].ts',
-      description: '修改路径参数和查询参数，让 Void 用你选择的语言打个招呼。',
-      fields: [name, { key: 'lang', label: '语言', initial: 'zh', options: ['zh', 'en'] }],
-      request: v => ({ path: '/api/greet/' + encodeURIComponent(v.name.trim()) + '?lang=' + v.lang }),
-      verify: ({ data }, v) => data?.name === v.name.trim() && data.lang === v.lang
-        && data.message === (v.lang === 'zh' ? '你好，' + data.name + '！' : 'Hello, ' + data.name + '!'),
+      id: 'greet', title: 'Dynamic route', icon: Route, file: 'routes/api/greet/[name].ts',
+      description: 'Change the name in the path and the tone in the query string to customize your greeting.',
+      fields: [name, { key: 'tone', label: 'Tone', initial: 'casual', options: ['casual', 'formal'] }],
+      request: v => ({ path: '/api/greet/' + encodeURIComponent(v.name.trim()) + '?tone=' + v.tone }),
+      verify: ({ data }, v) => data?.name === v.name.trim() && data.tone === v.tone
+        && data.message === (v.tone === 'formal' ? 'Welcome, ' + data.name + '.' : 'Hello, ' + data.name + '!'),
     },
     {
-      id: 'echo', title: 'JSON 请求体', icon: Braces, file: 'routes/api/echo.ts',
-      description: '发送一条 JSON 消息，检查服务端回传的内容和 Unicode 字符数。',
+      id: 'echo', title: 'JSON body', icon: Braces, file: 'routes/api/echo.ts',
+      description: 'Send a JSON message and check the echoed text and Unicode code point count.',
       fields: [message], request: v => ({ path: '/api/echo', method: 'POST', json: v }),
       verify: ({ data }, v) => data?.message === v.message && data.length === Array.from(v.message).length,
     },
     {
-      id: 'form', title: '表单提交', icon: TextCursorInput, file: 'routes/api/form.ts',
-      description: '用 URL 编码提交表单，检查服务端从请求体中读取的姓名。',
+      id: 'form', title: 'Form submission', icon: TextCursorInput, file: 'routes/api/form.ts',
+      description: 'Submit a URL-encoded form and check that the server reads your name correctly.',
       fields: [name], request: v => ({ path: '/api/form', method: 'POST', form: v }),
       verify: ({ data }, v) => data?.name === v.name.trim() && data.message === 'Hello, ' + data.name + '!',
     },
     {
-      id: 'methods', title: 'HTTP 方法', icon: ArrowLeftRight, file: 'routes/api/methods.ts',
-      description: '切换方法查看路由分发。这个接口只回显方法名，运行全部时会检查六种方法。',
-      fields: [{ key: 'method', label: '请求方法', initial: 'PUT', options: methods }],
+      id: 'methods', title: 'HTTP methods', icon: ArrowLeftRight, file: 'routes/api/methods.ts',
+      description: 'Choose a method to see how the route responds. Run all checks to try all six methods.',
+      fields: [{ key: 'method', label: 'Method', initial: 'PUT', options: methods }],
       variants: methods.map(method => ({ method })),
       request: v => ({ path: '/api/methods', method: v.method }),
       verify: ({ data, text, response }, v) => v.method === 'OPTIONS'
@@ -57,9 +57,9 @@ export const groups: { title: string; items: Check[] }[] = [
         : response.status === 200 && (v.method === 'HEAD' ? !text : data?.method === v.method),
     },
     {
-      id: 'validate', title: '参数校验', icon: ShieldCheck, file: 'routes/api/validate.ts',
-      description: 'Zod 将 limit 转成 1 到 100 的整数。试试 101，预期会收到带字段提示的 400。',
-      fields: [{ key: 'limit', label: '数量', initial: '3', max: 16 }],
+      id: 'validate', title: 'Query validation', icon: ShieldCheck, file: 'routes/api/validate.ts',
+      description: 'Zod accepts integers from 1 to 100. Try 101 to see a 400 response that identifies the invalid field.',
+      fields: [{ key: 'limit', label: 'Limit', initial: '3', max: 16 }],
       variants: [{ limit: '3' }, { limit: '101' }],
       request: v => ({ path: '/api/validate?limit=' + encodeURIComponent(v.limit) }),
       verify: ({ data, response }, v) => {
@@ -70,100 +70,100 @@ export const groups: { title: string; items: Check[] }[] = [
       },
     },
     {
-      id: 'context', title: '中间件', icon: Fingerprint, file: 'routes/api/_middleware.ts',
-      description: '中间件生成请求 ID。对比响应体与 X-Request-Id 响应头，确认上下文正确传递。',
+      id: 'context', title: 'Middleware', icon: Fingerprint, file: 'routes/api/_middleware.ts',
+      description: 'Compare the request ID in the response body with the X-Request-Id header set by middleware.',
       request: get('/api/context'),
       verify: ({ data, response }) => !!data?.requestId && data.requestId === response.headers.get('x-request-id'),
     },
     {
-      id: 'typed', title: '类型安全客户端', icon: CodeXml, file: 'routes/api/hello.ts',
-      description: '用 void/client 调用 hello 路由，直接读取根据路由类型推断的 JSON 结果。',
+      id: 'typed', title: 'Typed client', icon: CodeXml, file: 'routes/api/hello.ts',
+      description: 'Call /api/hello with void/client and read the JSON response using the type inferred from the route.',
       request: get('/api/hello'),
     },
     {
-      id: 'redirect', title: '接口重定向', icon: CornerDownRight, file: 'routes/api/redirect.ts',
-      description: '跟随 Void 发出的重定向，检查最终地址和 /api/hello 返回的消息。',
+      id: 'redirect', title: 'API redirect', icon: CornerDownRight, file: 'routes/api/redirect.ts',
+      description: 'Follow the redirect to /api/hello and check the final URL and message.',
       request: get('/api/redirect'),
       verify: ({ data, response }) => response.redirected && new URL(response.url).pathname === '/api/hello' && hello(data),
     },
     {
-      id: 'error', title: '错误处理', icon: CircleAlert, file: 'routes/api/error.ts',
-      description: '主动触发业务错误。收到 422 和约定的 DEMO_ERROR 错误码即为通过。',
+      id: 'error', title: 'Error handling', icon: CircleAlert, file: 'routes/api/error.ts',
+      description: 'Trigger a deliberate error. The check passes when the server returns HTTP 422 with the code DEMO_ERROR.',
       request: get('/api/error?status=422'),
       verify: ({ data, response }) => response.status === 422 && data?.error?.code === 'DEMO_ERROR' && data.error.status === 422,
     },
     {
-      id: 'missing', title: '未匹配路由', icon: ShieldX, file: 'public/_redirects',
-      description: '访问不存在的 API，确认收到 404，避免被单页应用的首页覆盖。',
+      id: 'missing', title: 'Missing route', icon: ShieldX, file: 'public/_redirects',
+      description: 'Request an unknown API path and check that it returns HTTP 404.',
       request: get('/api/missing'), verify: ({ response }) => response.status === 404,
     },
   ] },
-  { title: '实时通信', items: [
+  { title: 'Real-time connections', items: [
     {
-      id: 'events', title: 'SSE 事件流', icon: Radio, file: 'routes/api/events.ts',
-      description: '通过 void/sse 每隔约 250 毫秒发送一次进度，检查四条事件是否依次到达。',
+      id: 'events', title: 'Server-sent events', icon: Radio, file: 'routes/api/events.ts',
+      description: 'Watch void/sse send four progress updates about 250 ms apart and check that they arrive in order.',
       request: get('/api/events'),
     },
     {
-      id: 'socket', title: 'WebSocket 回声', icon: Cable, file: 'routes/api/socket.ts',
-      description: '在 HTTP 路由中创建 WebSocketPair，发送消息并检查回声。此示例不使用房间或持久化状态。',
+      id: 'socket', title: 'WebSocket echo', icon: Cable, file: 'routes/api/socket.ts',
+      description: 'Upgrade the HTTP connection and send a message. A native WebSocketPair echoes it once and closes.',
       fields: [message], request: () => ({ path: '/api/socket', method: 'WS' }),
     },
   ] },
-  { title: '渲染与静态资源', items: [
+  { title: 'Rendering and assets', items: [
     {
-      id: 'render', title: '服务端 HTML', icon: FileCode2, file: 'routes/api/render.ts',
-      description: '用 void/html 在服务端生成页面。输入带有 < 和 > 的姓名，检查 HTML 转义效果。',
+      id: 'render', title: 'Server-rendered HTML', icon: FileCode2, file: 'routes/api/render.ts',
+      description: 'Render a page with void/html. Try a name with < and > to see how the server escapes HTML.',
       fields: [name], request: v => ({ path: '/api/render?name=' + encodeURIComponent(v.name) }),
       verify: ({ response, text }, v) => response.headers.get('content-type')?.includes('text/html') === true &&
         new DOMParser().parseFromString(text, 'text/html').querySelector('h1')?.textContent === 'Hello, ' + v.name.trim() + '!',
     },
     {
-      id: 'asset', title: '静态文件与响应头', icon: FileBox, file: 'public/_headers',
-      description: '读取 public 中的 JSON，检查 _headers 设置的 X-Myflare-Asset 和 60 秒缓存策略。',
+      id: 'asset', title: 'Static asset headers', icon: FileBox, file: 'public/_headers',
+      description: 'Fetch sample.json and verify the X-Myflare-Asset header and 60-second cache policy set in _headers.',
       request: get('/sample.json'),
       verify: ({ data, response }) => sample(data) && response.headers.get('x-myflare-asset') === 'sample'
         && /\bmax-age=60\b/.test(response.headers.get('cache-control') ?? ''),
     },
     {
-      id: 'head', title: '资源元数据', icon: RefreshCw, file: 'public/sample.json',
-      description: '用 HEAD 获取静态文件的 ETag，同时确认服务端没有传输响应体。',
+      id: 'head', title: 'Asset metadata', icon: RefreshCw, file: 'public/sample.json',
+      description: 'Send a HEAD request and check for an ETag and an empty response body.',
       request: () => ({ path: '/sample.json', method: 'HEAD' }),
       verify: ({ text, response }) => !text && !!response.headers.get('etag'),
     },
     {
-      id: 'cache', title: '条件请求', icon: FileJson, file: 'public/_headers',
-      description: '先用 HEAD 取得资源的 ETag，再带上 If-None-Match 请求同一文件，预期返回 304 和空响应体。',
+      id: 'cache', title: 'Conditional request', icon: FileJson, file: 'public/_headers',
+      description: 'Read the ETag with HEAD, then send it in If-None-Match. Expect HTTP 304 with an empty body.',
       request: get('/sample.json'),
     },
     {
-      id: 'forward', title: '静态重定向', icon: Signpost, file: 'public/_redirects',
-      description: '跟随 _redirects 规则跳转到静态文件，检查地址中是否保留原始查询参数。',
+      id: 'forward', title: 'Static redirect', icon: Signpost, file: 'public/_redirects',
+      description: 'Follow the redirect to sample.json and check that the URL keeps the original query string.',
       request: get('/go/sample?code=42'),
       verify: ({ data, response }) => sample(data) && response.redirected && new URL(response.url).pathname === '/sample.json'
         && new URL(response.url).searchParams.get('code') === '42',
     },
     {
-      id: 'rewrite', title: '路径重写', icon: Split, file: 'public/_redirects',
-      description: '通过别名读取 sample.json，检查浏览器中的请求地址保持不变。',
+      id: 'rewrite', title: 'Path rewrite', icon: Split, file: 'public/_redirects',
+      description: 'Read sample.json through an alias and verify that the request URL stays at /data/sample.',
       request: get('/data/sample'),
       verify: ({ data, response }) => sample(data) && !response.redirected && new URL(response.url).pathname === '/data/sample',
     },
     {
-      id: 'spa', title: '单页应用回退', icon: PanelsTopLeft, file: 'public/_redirects',
-      description: '直接访问 /client/* 下的深层链接，检查显式重写规则能否返回当前应用的入口 HTML。',
+      id: 'spa', title: 'SPA fallback', icon: PanelsTopLeft, file: 'public/_redirects',
+      description: 'Open a deep link under /client/* and verify that the rewrite serves the app’s entry page.',
       request: get('/client/settings'),
       verify: ({ text, response }) => !response.redirected && !!response.headers.get('content-type')?.includes('text/html')
         && text.includes('<title>' + document.title + '</title>'),
     },
   ] },
-  { title: '运行环境', items: [
+  { title: 'Runtime', items: [
     {
-      id: 'config', title: '环境变量', icon: Box, file: 'void.config.ts',
-      description: '从 c.env 读取公开的文本与 JSON 变量，检查数组和数字是否保留原始类型。',
+      id: 'config', title: 'Environment variables', icon: Box, file: 'void.config.ts',
+      description: 'Read public text and JSON variables from c.env and check that arrays and numbers keep their types.',
       request: get('/api/config'),
       verify: ({ data }) => data?.name === 'Myflare' && data.options?.maxLength === 256
-        && JSON.stringify(data.options.languages) === '["en","zh"]',
+        && JSON.stringify(data.options.tones) === '["casual","formal"]',
     },
   ] },
 ];
@@ -176,7 +176,7 @@ function socket(message: string): Promise<Result> {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(socketUrl());
     let echo: string | undefined;
-    const timer = setTimeout(() => { ws.close(); reject(new Error('WebSocket 超时')); }, 12000);
+    const timer = setTimeout(() => { ws.close(); reject(new Error('WebSocket timed out')); }, 12000);
     ws.onopen = () => ws.send(message);
     ws.onmessage = event => { echo = event.data; };
     ws.onclose = event => {
@@ -209,14 +209,14 @@ async function execute(check: Check, v: Values, progress: (body: string) => void
   if (check.id === 'socket') return socket(v.message);
   if (check.id === 'typed') {
     const data = await voidFetch('/api/hello', { timeout: 12000 });
-    return { ok: hello(data), status: '已解析', body: pretty(data) };
+    return { ok: hello(data), status: 'Parsed', body: pretty(data) };
   }
   const spec = check.request(v);
   const init: RequestInit = { ...options(spec), signal: AbortSignal.timeout(12000), cache: 'no-store' };
   if (check.id === 'cache') {
     const meta = await fetch(spec.path, { ...init, method: 'HEAD' });
     const etag = meta.headers.get('etag');
-    if (!meta.ok || !etag) throw new Error('未能获取资源 ETag');
+    if (!meta.ok || !etag) throw new Error('Could not read the asset ETag');
     init.headers = { 'If-None-Match': etag };
   }
   const response = await fetch(spec.path, init);
@@ -243,7 +243,7 @@ async function execute(check: Check, v: Values, progress: (body: string) => void
   const ok = (['validate', 'error', 'missing'].includes(check.id) || response.status === (spec.method === 'OPTIONS' ? 204 : 200))
     && !!check.verify?.({ data, response, text }, v);
   return { ok, status, headers, body: data === undefined ? text : pretty(data),
-    details: response.redirected ? '最终地址 ' + response.url : undefined };
+    details: response.redirected ? 'Final URL ' + response.url : undefined };
 }
 
 export async function run(check: Check, values: Values, progress: (body: string) => void): Promise<Result> {
@@ -252,6 +252,6 @@ export async function run(check: Check, values: Values, progress: (body: string)
     const result = await execute(check, values, progress);
     return { ...result, ms: Math.round(performance.now() - start) };
   } catch (error) {
-    return { ok: false, status: '请求失败', body: String(error), ms: Math.round(performance.now() - start) };
+    return { ok: false, status: 'Request failed', body: String(error), ms: Math.round(performance.now() - start) };
   }
 }

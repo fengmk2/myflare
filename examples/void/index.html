@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f7f8fc">
-  <title>Void 兼容性实验室 · Myflare</title>
+  <title>Void Compatibility Lab · Myflare</title>
   <link rel="icon" href="/mark.svg">
   <script type="module" src="/src/app.ts"></script>
 </head>
@@ -12,67 +12,67 @@
   <header><div class="wrap bar">
     <div class="brand"><img src="/mark.svg" width="28" height="28" alt="">Void<span>×</span><i class="sun"></i>Myflare</div>
     <div class="tools">
-      <button type="button" id="about">支持范围</button>
+      <button type="button" id="about">What’s supported</button>
       <a href="https://github.com/fengmk2/myflare/tree/main/examples/void" target="_blank" rel="noopener">GitHub</a>
     </div>
   </div></header>
   <main class="wrap">
     <section class="hero">
-      <h1>Void 兼容性实验室</h1>
-      <p>在自托管的 Myflare 上，实时验证 Void 应用的各项功能。</p>
+      <h1>Void Compatibility Lab</h1>
+      <p>Test Void features live on a self-hosted Myflare instance.</p>
       <div class="run">
-        <button id="all" disabled>运行全部</button>
+        <button id="all" disabled>Run all</button>
         <span id="stats" role="status"></span>
       </div>
     </section>
     <div class="workspace">
       <aside class="panel">
-        <div class="aside-title">测试项目 <span id="count"></span></div>
-        <nav aria-label="测试项目"></nav>
-        <select id="picker" aria-label="选择测试项目"></select>
+        <div class="aside-title">Tests <span id="count"></span></div>
+        <nav aria-label="Tests"></nav>
+        <select id="picker" aria-label="Choose a test"></select>
       </aside>
       <article class="panel">
         <div class="heading">
           <div id="symbol"></div>
           <h2></h2>
-          <a id="source" target="_blank" rel="noopener">查看源码</a>
+          <a id="source" target="_blank" rel="noopener">View source</a>
         </div>
         <p id="description"></p>
         <form>
           <div class="request">
             <div class="address"><b id="method"></b><code id="path"></code></div>
-            <button type="submit" id="send">发送请求</button>
+            <button type="submit" id="send">Send request</button>
           </div>
           <div id="fields"></div>
         </form>
-        <section class="response" aria-label="请求结果">
+        <section class="response" aria-label="Result">
           <div class="tabbar">
             <div class="tabs">
-              <button data-tab="body">响应体</button>
-              <button data-tab="headers">响应头</button>
-              <button data-tab="snippet">调用示例</button>
+              <button data-tab="body">Body</button>
+              <button data-tab="headers">Headers</button>
+              <button data-tab="snippet">Code example</button>
             </div>
             <div class="metadata">
               <span id="status" role="status"></span><span id="elapsed"></span>
-              <button id="copy" aria-label="复制内容" title="复制内容"></button>
+              <button id="copy" aria-label="Copy to clipboard" title="Copy to clipboard"></button>
             </div>
           </div>
           <pre id="output" tabindex="0"></pre>
         </section>
         <div id="details"></div>
-        <iframe title="HTML 渲染预览" sandbox hidden></iframe>
+        <iframe title="Rendered HTML preview" sandbox hidden></iframe>
       </article>
     </div>
   </main>
   <dialog aria-labelledby="scope">
-    <div class="heading"><h2 id="scope">支持范围</h2><button id="close" aria-label="关闭"></button></div>
-    <p>这个示例使用 Void 1.14 的 Cloudflare 构建产物，通过 <code>myflare deploy --void</code> 部署到本机 workerd。</p>
-    <h3>可以直接运行</h3>
-    <p>单个 HTTP Worker、文本与 JSON 环境变量、静态资源和路由规则。你可以在这里发送真实请求，检查 API、中间件、HTML、SSE 和原生 WebSocket 回声。</p>
-    <h3>需要额外支持</h3>
-    <p>当前 Void 导入器无法接入 D1、KV、R2、Workers AI 等绑定，也不处理额外导出、队列、定时任务或工作流。依赖这些能力的数据库、认证和后台任务不在测试范围内。</p>
-    <p>普通 Worker 可以在 Myflare 上使用 Durable Objects。Void 的 WebSocket 房间和 Live 订阅依赖额外的 Durable Object 导出，目前无法用 <code>--void</code> 部署。</p>
-    <a href="https://void.cloud/guide/deployment" target="_blank" rel="noopener">Void 部署文档 ↗</a>
+    <div class="heading"><h2 id="scope">What’s supported</h2><button id="close" aria-label="Close"></button></div>
+    <p>This demo runs on a self-hosted workerd instance. We built it with Void 1.14’s Cloudflare target and deployed it with <code>myflare deploy --void</code>.</p>
+    <h3>Supported today</h3>
+    <p>Myflare can import one HTTP Worker with text and JSON variables, static assets and routing rules. These tests send real requests to APIs, middleware, HTML pages, an SSE stream and a native WebSocket echo endpoint.</p>
+    <h3>Current limits</h3>
+    <p>The Void importer doesn’t yet support D1, KV, R2, Workers AI, extra exports, queues, scheduled triggers or workflows. The tests exclude features that depend on them, such as database-backed authentication.</p>
+    <p>Myflare supports Durable Objects in standalone Workers. Void’s WebSocket rooms and Live subscriptions require additional Durable Object exports, which <code>--void</code> can’t import yet.</p>
+    <a href="https://void.cloud/guide/deployment" target="_blank" rel="noopener">Void deployment guide ↗</a>
   </dialog>
 </body>
 </html>

@@ -5,9 +5,9 @@
     "vars": {
       "DEMO_NAME": "Myflare",
       "DEMO_OPTIONS": {
-        "languages": [
-          "en",
-          "zh"
+        "tones": [
+          "casual",
+          "formal"
         ],
         "maxLength": 256
       }
@@ -15,17 +15,17 @@
   },
   "resolved": {
     "name": "void-demo",
-    "compatibility_date": "2026-03-24",
     "vars": {
       "DEMO_NAME": "Myflare",
       "DEMO_OPTIONS": {
-        "languages": [
-          "en",
-          "zh"
-        ],
-        "maxLength": 256
+        "maxLength": 256,
+        "tones": [
+          "casual",
+          "formal"
+        ]
       }
-    }
+    },
+    "compatibility_date": "2026-03-24"
   },
-  "text": "{\n  \"name\": \"void-demo\",\n  \"compatibility_date\": \"2026-03-24\",\n  \"vars\": {\n    \"DEMO_NAME\": \"Myflare\",\n    \"DEMO_OPTIONS\": {\n      \"languages\": [\n        \"en\",\n        \"zh\"\n      ],\n      \"maxLength\": 256\n    }\n  }\n}\n"
+  "text": "{\n  \"name\": \"void-demo\",\n  \"vars\": {\n    \"DEMO_NAME\": \"Myflare\",\n    \"DEMO_OPTIONS\": {\n      \"maxLength\": 256,\n      \"tones\": [\n        \"casual\",\n        \"formal\"\n      ]\n    }\n  },\n  \"compatibility_date\": \"2026-03-24\"\n}\n"
 }

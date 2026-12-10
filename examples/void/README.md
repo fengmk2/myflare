@@ -1,6 +1,6 @@
 # Void on Myflare
 
-[Open the live compatibility lab](https://void-demo.render.vip) to try a Void app running on self-hosted workerd. The Chinese-language interface opens with a dynamic greeting. Select a check to run it individually, or choose **运行全部** to run the full suite. The error check expects an HTTP 422 response.
+[Open the live compatibility lab](https://void-demo.render.vip) to try a Void app running on self-hosted workerd. Start with the dynamic greeting and switch between casual and formal tones. Select a check to run it individually, or choose **Run all** to run the full suite. The error check expects an HTTP 422 response.
 
 ## Run locally
 
@@ -26,7 +26,7 @@ Open [void.localhost:8787](http://void.localhost:8787). After editing the app, r
 
 | Request | Expected behavior |
 | --- | --- |
-| `/api/greet/Ada?lang=zh` and `/api/hello` | Dynamic path and query parameters, a Chinese greeting, and a typed Void client request. |
+| `/api/greet/Ada?tone=formal` and `/api/hello` | Dynamic path and query parameters, a personalized greeting, and a typed Void client request. |
 | `POST /api/echo` and `POST /api/form` | Send a JSON `message` or a URL-encoded `name`. Each route limits the request body to 4 KiB. |
 | `/api/validate?limit=10` and `/api/methods` | Zod validates integers from 1 to 100. The methods route echoes GET, PUT, PATCH and DELETE, supports HEAD, and returns 204 for OPTIONS. |
 | `/api/context` and `/api/config` | Match the middleware request ID to `X-Request-Id` and inspect the demo's text and JSON variables. |
