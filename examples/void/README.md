@@ -1,6 +1,9 @@
 # Void on Myflare
 
-[Open the live compatibility lab](https://void-demo.render.vip) to try a Void app running on self-hosted workerd. Start with the dynamic greeting and switch between casual and formal tones. Select a check to run it individually, or choose **Run all** to run the full suite. The error check expects an HTTP 422 response.
+[Open the live compatibility lab](https://void-demo.render.vip) to try a Void app running on self-hosted workerd. Start with the dynamic greeting and switch between casual and formal tones.
+
+- **Tests** runs a check when you select it. Use **Send request** to try different inputs. **Run all** runs the executable checks with their defaults. The error check expects an HTTP 422 response.
+- **Unsupported** lists features that the current Myflare importer cannot run. Choose one to read why and see available alternatives and documentation. These entries send no test requests. Copy the page URL to share a specific entry.
 
 ## Run locally
 

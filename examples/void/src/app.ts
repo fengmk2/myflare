@@ -1,8 +1,10 @@
 import {
-  ArrowUpRight, BookOpen, Check as Tick, CircleCheck, CircleDashed, CircleX, Copy,
-  LoaderCircle, Play, Send, X, createElement, type IconNode,
+  ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Check as Tick, ChevronRight,
+  CircleCheck, CircleDashed, CircleOff, CircleX, Copy, Lightbulb, LoaderCircle,
+  Play, Send, X, createElement, type IconNode,
 } from 'lucide';
 import { groups, run, snippet, type Check, type Result, type Values } from './checks';
+import { unsupported } from './unsupported';
 import './app.css';
 
 const $ = <T extends HTMLElement = HTMLElement>(query: string) => document.querySelector<T>(query)!;
@@ -10,6 +12,10 @@ const icon = (node: IconNode, size = 16) =>
   createElement(node, { width: size, height: size, 'aria-hidden': 'true', 'stroke-width': 1.9 });
 const button = (selector: string) => $<HTMLButtonElement>(selector);
 const picker = $<HTMLSelectElement>('#picker');
+const testList = $('#tests-list');
+const featurePicker = $<HTMLSelectElement>('#unsupported-picker');
+const featureList = $('#unsupported-list');
+const testPanel = $('#test-panel');
 const all = button('#all');
 const send = button('#send');
 const checks = groups.flatMap(g => g.items);
@@ -17,7 +23,8 @@ const results = new Map<Check, Result>();
 const pending = new Map<Check, string>();
 const defaults = (check: Check) => Object.fromEntries((check.fields ?? []).map(f => [f.key, f.initial]));
 const inputs = new Map<Check, Values>(checks.map(c => [c, defaults(c)]));
-let current: Check;
+let current = checks[0];
+let feature = unsupported[0];
 let batch = false;
 let tab = 'body';
 let displayed = '';
@@ -30,11 +37,23 @@ $('#close').append(icon(X, 20));
 $('#about').onclick = () => $<HTMLDialogElement>('dialog').showModal();
 $('#close').onclick = () => $<HTMLDialogElement>('dialog').close();
 $('#count').textContent = String(checks.length);
+$('#unsupported-count').textContent = String(unsupported.length);
+$('.unsupported-badge').prepend(icon(CircleOff, 15));
+$('#alternative h3').prepend(icon(Lightbulb, 17));
+$('#docs').append(icon(ArrowUpRight, 15));
+$('#back').prepend(icon(ArrowLeft, 15));
+$('#browse').append(icon(ArrowRight, 15));
+$('#tests-mode').onclick = $('#back').onclick = () => { location.hash = current.id; };
+$('#unsupported-mode').onclick = () => { location.hash = feature.id; };
+$('#browse').onclick = () => {
+  $<HTMLDialogElement>('dialog').close();
+  location.hash = feature.id;
+};
 
 for (const group of groups) {
   const label = document.createElement('h3');
   label.textContent = group.title;
-  $('nav').append(label);
+  testList.append(label);
   const options = document.createElement('optgroup');
   options.label = group.title;
   picker.append(options);
@@ -43,11 +62,20 @@ for (const group of groups) {
     link.dataset.id = check.id;
     link.append(icon(check.icon, 17), check.title, document.createElement('span'));
     link.onclick = () => { location.hash = check.id; };
-    $('nav').append(link);
+    testList.append(link);
     options.append(new Option(check.title, check.id));
   }
 }
 picker.onchange = () => { location.hash = picker.value; };
+
+for (const item of unsupported) {
+  const link = document.createElement('a');
+  link.href = '#' + item.id;
+  link.append(item.title, icon(ChevronRight, 16));
+  featureList.append(link);
+  featurePicker.add(new Option(item.title, item.id));
+}
+featurePicker.onchange = () => { location.hash = featurePicker.value; };
 
 function update() {
   let passed = 0, failed = 0;
@@ -70,7 +98,7 @@ function update() {
   $('#stats').textContent = passed + ' / ' + checks.length + ' passed' + (failed ? '  ·  ' + failed + ' failed' : '');
   all.disabled = batch || !!pending.size;
   all.replaceChildren(icon(batch ? LoaderCircle : Play), batch ? 'Running…' : 'Run all');
-  send.disabled = batch || pending.has(current);
+  send.disabled = !!testPanel.hidden || batch || pending.has(current);
   send.replaceChildren(icon(pending.has(current) ? LoaderCircle : Send), pending.has(current) ? 'Sending' : 'Send request');
   document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('#fields input, #fields select')
     .forEach(input => { input.disabled = send.disabled; });
@@ -99,6 +127,7 @@ function renderCode(text: string) {
 }
 
 function renderResponse() {
+  if (testPanel.hidden) return;
   const result = results.get(current);
   const busy = pending.has(current);
   const hasHeaders = !['socket', 'typed'].includes(current.id);
@@ -193,7 +222,30 @@ async function test(check: Check, suite = false) {
 }
 
 function select() {
-  current = checks.find(c => c.id === location.hash.slice(1)) ?? checks[0];
+  const id = location.hash.slice(1);
+  const item = unsupported.find(entry => entry.id === id);
+  testPanel.hidden = testList.hidden = picker.hidden = !!item;
+  $('#feature-panel').hidden = featureList.hidden = featurePicker.hidden = !item;
+  $('#tests-mode').setAttribute('aria-pressed', String(!item));
+  $('#unsupported-mode').setAttribute('aria-pressed', String(!!item));
+  if (item) {
+    feature = item;
+    featurePicker.value = item.id;
+    featureList.querySelectorAll('a').forEach(link => {
+      link.setAttribute('aria-current', String(link.hash === location.hash));
+    });
+    $('#feature-title').textContent = item.title;
+    $('#reason').textContent = item.reason;
+    $('#alternative').hidden = !item.alternative;
+    $('#alternative p').textContent = item.alternative ?? '';
+    const docs = $<HTMLAnchorElement>('#docs');
+    docs.hidden = !item.docs;
+    if (item.docs) docs.href = item.docs;
+    else docs.removeAttribute('href');
+    update();
+    return;
+  }
+  current = checks.find(c => c.id === id) ?? checks[0];
   picker.value = current.id;
   tab = 'body';
   $('#symbol').replaceChildren(icon(current.icon, 23));
@@ -207,6 +259,7 @@ function select() {
 
 all.onclick = async () => {
   batch = true;
+  if (testPanel.hidden) location.hash = current.id;
   results.clear();
   for (const check of checks) inputs.set(check, defaults(check));
   fields();
@@ -219,6 +272,7 @@ all.onclick = async () => {
 };
 $('form').onsubmit = e => {
   e.preventDefault();
+  if (testPanel.hidden) return;
   tab = 'body';
   void test(current);
 };

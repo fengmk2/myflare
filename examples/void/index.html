@@ -27,11 +27,16 @@
     </section>
     <div class="workspace">
       <aside class="panel">
-        <div class="aside-title">Tests <span id="count"></span></div>
-        <nav aria-label="Tests"></nav>
+        <div class="modes" role="group" aria-label="Compatibility">
+          <button id="tests-mode" aria-pressed="true">Tests <span id="count"></span></button>
+          <button id="unsupported-mode" aria-pressed="false">Unsupported <span id="unsupported-count"></span></button>
+        </div>
+        <nav id="tests-list" aria-label="Tests"></nav>
         <select id="picker" aria-label="Choose a test"></select>
+        <nav id="unsupported-list" aria-label="Unsupported features" hidden></nav>
+        <select id="unsupported-picker" aria-label="Choose an unsupported feature" hidden></select>
       </aside>
-      <article class="panel">
+      <article id="test-panel" class="panel">
         <div class="heading">
           <div id="symbol"></div>
           <h2></h2>
@@ -62,6 +67,19 @@
         <div id="details"></div>
         <iframe title="Rendered HTML preview" sandbox hidden></iframe>
       </article>
+      <article id="feature-panel" class="panel" aria-labelledby="feature-title" hidden>
+        <span class="unsupported-badge">Not supported</span>
+        <h2 id="feature-title"></h2>
+        <p id="reason"></p>
+        <section id="alternative">
+          <h3>Alternative</h3>
+          <p></p>
+        </section>
+        <div class="feature-links">
+          <button id="back">Back to tests</button>
+          <a id="docs" target="_blank" rel="noopener">Read documentation</a>
+        </div>
+      </article>
     </div>
   </main>
   <dialog aria-labelledby="scope">
@@ -70,8 +88,8 @@
     <h3>Supported today</h3>
     <p>Myflare can import one HTTP Worker with text and JSON variables, static assets and routing rules. These tests send real requests to APIs, middleware, HTML pages, an SSE stream and a native WebSocket echo endpoint.</p>
     <h3>Current limits</h3>
-    <p>The Void importer doesn’t yet support D1, KV, R2, Workers AI, extra exports, queues, scheduled triggers or workflows. The tests exclude features that depend on them, such as database-backed authentication.</p>
-    <p>Myflare supports Durable Objects in standalone Workers. Void’s WebSocket rooms and Live subscriptions require additional Durable Object exports, which <code>--void</code> can’t import yet.</p>
+    <p>Run all covers the executable tests. Browse unsupported features to see what each one requires and which alternatives are available.</p>
+    <button id="browse">Browse unsupported features</button>
     <a href="https://void.cloud/guide/deployment" target="_blank" rel="noopener">Void deployment guide ↗</a>
   </dialog>
 </body>
