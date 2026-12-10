@@ -7,7 +7,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { promisify } from 'node:util';
 
 async function freePort() {
@@ -19,7 +19,7 @@ async function freePort() {
   return address.port;
 }
 
-test('deploy, restart, upgrade and roll back a persistent Worker', { timeout: 60_000 }, async t => {
+async function fixture(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'myflare-'));
   const env = { ...process.env, MYFLARE_HOME: join(root, 'home') };
   const port = await freePort();
@@ -77,6 +77,11 @@ test('deploy, restart, upgrade and roll back a persistent Worker', { timeout: 60
   }
 
   await start();
+  return { root, cli, host, call, start, stop };
+}
+
+test('deploy, restart, upgrade and roll back a persistent Worker', { timeout: 60_000 }, async t => {
+  const { root, cli, host, call, start, stop } = await fixture(t);
   await cli('deploy', 'examples/counter', '--host', host);
   assert.match((await cli('list')).stdout, /counter/);
   await call('/', 'GET', 'unknown.test', 404);
@@ -115,4 +120,39 @@ test('deploy, restart, upgrade and roll back a persistent Worker', { timeout: 60
   assert.deepEqual(JSON.parse(await call('/api/count')), { count: 1 });
   await cli('delete', 'counter');
   await call('/', 'GET', host, 404);
+});
+
+test('deploy a Void build and roll back its Worker and assets together', { timeout: 60_000 }, async t => {
+  const { root, cli, host, call } = await fixture(t);
+  const output = join(root, '.cloudflare/output/v1');
+  const worker = join(output, 'workers/default');
+  await mkdir(join(worker, 'bundle'), { recursive: true });
+  await mkdir(join(worker, 'assets'), { recursive: true });
+  await writeFile(join(output, 'config.json'), JSON.stringify({
+    producer: { name: '@cloudflare/vite-plugin', version: '2.0.1' },
+    buildContext: { isPreview: false, mode: 'production' },
+  }));
+  const config = {
+    name: 'void-demo', compatibilityDate: '2026-03-24', compatibilityFlags: ['nodejs_als'],
+    assets: { notFoundHandling: 'single-page-application', runWorkerFirst: ['/api/*'] },
+    env: { ASSETS: { type: 'assets' } },
+    manifest: { type: 'complete', mainModule: 'index.js', modules: { 'index.js': { type: 'esm' } } },
+  };
+  await writeFile(join(worker, 'worker.config.json'), JSON.stringify(config));
+  for (const version of ['one', 'two']) {
+    await writeFile(join(worker, 'bundle/index.js'),
+      'export default { fetch() { return new Response("' + version + '"); } };');
+    await writeFile(join(worker, 'assets/index.html'), '<h1>' + version + '</h1>');
+    await cli('deploy', root, '--void', '--host', host);
+    assert.equal(await call('/api/hello'), version);
+    assert.equal(await call('/'), '<h1>' + version + '</h1>');
+  }
+  await cli('rollback', 'void-demo');
+  assert.equal(await call('/api/hello'), 'one');
+  assert.equal(await call('/'), '<h1>one</h1>');
+  await writeFile(join(worker, 'worker.config.json'), JSON.stringify({
+    ...config, env: { ...config.env, DB: { type: 'd1' } },
+  }));
+  await assert.rejects(cli('deploy', root, '--host', host), /Unsupported build binding: DB/);
+  assert.equal(await call('/api/hello'), 'one');
 });

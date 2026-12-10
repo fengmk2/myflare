@@ -11,3 +11,6 @@ dist/
 *.key
 *.sqlite*
 coverage/
+.cloudflare/
+.void/
+.void-wrangler.jsonc

@@ -43,6 +43,24 @@ node dist/cli.js deploy /path/to/hello --host hello.localhost
 
 Every deploy bundles the JavaScript or TypeScript entry point into one ES module with esbuild. Myflare uses the exact hostname from `--host` and strips Cloudflare deployment settings such as `routes` and `account_id`. The remaining configuration must be supported by [workerd](https://workerd.dev/docs/cloudflare-compat/) without `--experimental`.
 
+## Deploy a Void app
+
+Keep the default Cloudflare target and run the app's normal production build. Myflare reads the [Cloudflare build output](https://void.cloud/guide/deployment) in `.cloudflare/output/v1` using Cloudflare's build output reader. The [example](examples/void) uses Void 1.14.0 and Vite 8.4.2. Use Node.js 24.22+ on the 24.x line or 26.12+ for the Void build.
+
+With the Myflare gateway running, try this from the repository root.
+
+```sh
+cd examples/void
+npm install
+npm run build
+node ../../dist/cli.js deploy . --void --host void.localhost
+curl -H 'Host: void.localhost' http://127.0.0.1:8787/api/hello
+```
+
+Open [void.localhost:8787](http://void.localhost:8787). The page loads JS and CSS from the build and calls the Worker for `/api/hello`. With the CLI on your PATH, run `myflare deploy . --void --host void.localhost` from any built Void app. The flag selects the build even when the project also contains a root Wrangler config. Use `--name` to override the app name. Rebuild before each deploy.
+
+Myflare supports one HTTP Worker, text and JSON variables, and static assets including SPA routing. It snapshots the Worker and assets together for rollback. Builds with assets use workerd's experimental static file support. The encoded deployment must fit in 32 MiB. Unsupported bindings such as D1 and KV fail before activation. Myflare does not provision managed resources, apply SQL migrations or implement the Void Platform API. Use the tunnel instructions below for a public hostname.
+
 ## Manage releases
 
 Run each command from the repository root while the gateway is running.

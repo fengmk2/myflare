@@ -1,4 +1,5 @@
 import { build } from 'esbuild';
+import { readWorkerBuild } from './build-output.ts';
 import { parse, printParseErrorCode, type ParseError } from 'jsonc-parser';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -10,6 +11,7 @@ export const control = join(home, 'control.sock');
 export interface Bundle {
   config: Record<string, unknown>;
   source: string;
+  assets?: Record<string, string>;
 }
 
 export function appName(value: unknown): string {
@@ -27,19 +29,29 @@ export function hostname(value: string): string {
   return value.toLowerCase();
 }
 
-export async function bundle(folder: string, override?: string) {
-  const file = ['wrangler.json', 'wrangler.jsonc'].map(name => join(folder, name)).find(f => existsSync(f));
-  if (!file) throw new Error('Expected wrangler.json or wrangler.jsonc in ' + folder);
+function readWrangler(file: string) {
   const errors: ParseError[] = [];
   const config = parse(readFileSync(file, 'utf8'), errors, { allowTrailingComma: true });
   if (errors.length) throw new Error(file + ': ' + printParseErrorCode(errors[0].error));
   if (!config?.main || !config.compatibility_date) throw new Error('Specify main and compatibility_date in ' + file);
-  const name = appName(override ?? config.name);
+
   // Routing belongs to the gateway. Leave other unsupported settings for workerd to reject.
   for (const key of ['$schema', 'route', 'routes', 'workers_dev', 'account_id', 'preview_urls', 'observability']) {
     delete config[key];
   }
-  const entry = resolve(folder, config.main);
+  return { entry: resolve(dirname(file), config.main), config, assets: undefined };
+}
+
+export async function bundle(folder: string, override?: string, useVoid = false) {
+  const file = ['wrangler.json', 'wrangler.jsonc'].map(name => join(folder, name)).find(f => existsSync(f));
+  const output = join(folder, '.cloudflare/output/v1');
+  if ((useVoid || !file) && !existsSync(output)) {
+    throw new Error('Expected a Wrangler config or .cloudflare/output/v1. For Void, run the project build first.');
+  }
+  const { entry, config, assets } = file && !useVoid
+    ? readWrangler(file)
+    : await readWorkerBuild(folder);
+  const name = appName(override ?? config.name);
   const loaders = { '.ts': 'ts', '.mts': 'ts', '.tsx': 'tsx', '.jsx': 'jsx' } as const;
   const extension = extname(entry) as keyof typeof loaders;
   const result = await build({
@@ -64,6 +76,7 @@ export async function bundle(folder: string, override?: string) {
     bundle: {
       config: { ...config, name, main: 'index.js', no_bundle: true },
       source: result.outputFiles[0].text,
+      assets,
     },
   };
 }

@@ -8,7 +8,7 @@ import type { Command } from './server.ts';
 const usage = `Myflare — self-host Workers on your machine
 
   myflare serve [--port 8787]
-  myflare deploy [directory] --host <hostname> [--name <app>]
+  myflare deploy [directory] --host <hostname> [--name <app>] [--void]
   myflare list
   myflare logs <app>
   myflare restart <app>
@@ -45,12 +45,12 @@ async function main() {
   const { positionals: [action, target, ...extra], values } = parseArgs({
     options: {
       host: { type: 'string' }, name: { type: 'string' }, port: { type: 'string' },
-      help: { type: 'boolean', short: 'h' },
+      void: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
     },
     allowPositionals: true,
   });
   if (!action || values.help) return console.log(usage);
-  if (extra.length || (action !== 'deploy' && (values.host || values.name)) ||
+  if (extra.length || (action !== 'deploy' && (values.host || values.name || values.void)) ||
       (action !== 'serve' && values.port) || (['serve', 'list'].includes(action) && target)) {
     throw new Error(usage);
   }
@@ -63,7 +63,7 @@ async function main() {
     }
     case 'deploy': {
       const host = hostname(values.host ?? '');
-      const project = await bundle(resolve(target ?? '.'), values.name);
+      const project = await bundle(resolve(target ?? '.'), values.name, values.void);
       return send({ action, host, ...project });
     }
     case 'list':
