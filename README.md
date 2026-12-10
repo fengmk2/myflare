@@ -41,7 +41,9 @@ curl -H 'Host: demo.localhost' http://127.0.0.1:8787/api/count
 curl -X POST -H 'Host: demo.localhost' http://127.0.0.1:8787/api/count
 ```
 
-The first request reads the shared counter. The second increments it. Open [demo.localhost:8787](http://demo.localhost:8787) to try the UI. A request to the bare IP without the matching `Host` header returns 404.
+The first request reads the shared counter. The second increments it. Open [demo.localhost:8787](http://demo.localhost:8787) in two windows and click **Increment** in either one. The shared Durable Object saves each increment to SQLite and broadcasts the new count to every WebSocket on `/api/live`. Reconnecting clients immediately receive the latest count. The UI shows **Live** after receiving a snapshot and falls back to HTTP polling while reconnecting.
+
+A request to the bare IP without the matching `Host` header returns 404.
 
 ## Deploy your own Worker
 

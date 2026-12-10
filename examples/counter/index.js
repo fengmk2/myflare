@@ -8,7 +8,28 @@ export class Counter extends DurableObject {
   increment() {
     const count = this.read() + 1;
     this.ctx.storage.kv.put('count', count);
+    const message = JSON.stringify({ count });
+    for (const socket of this.ctx.getWebSockets()) {
+      // A client that disconnects mid-broadcast must not fail the increment.
+      try { socket.send(message); } catch { /* closed */ }
+    }
     return count;
+  }
+
+  fetch() {
+    const { 0: client, 1: server } = new WebSocketPair();
+    this.ctx.acceptWebSocket(server);
+    server.send(JSON.stringify({ count: this.read() }));
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  webSocketMessage(socket, message) {
+    if (message === 'ping') socket.send('pong');
+    else socket.close(1008, 'Read-only subscription');
+  }
+
+  webSocketClose(socket) {
+    socket.close(1000);
   }
 }
 
@@ -18,6 +39,17 @@ export default {
   async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
     const method = request.method;
+    if (pathname === '/api/live') {
+      if (method !== 'GET') return methodNotAllowed('GET');
+      if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
+        return new Response('Expected a WebSocket upgrade', { status: 426, headers: { ...headers, Upgrade: 'websocket' } });
+      }
+      const origin = request.headers.get('Origin');
+      if (origin && (!URL.canParse(origin) || new URL(origin).host !== new URL(request.url).host)) {
+        return new Response('Forbidden', { status: 403, headers });
+      }
+      return ctx.exports.Counter.getByName('shared').fetch(request);
+    }
     if (pathname === '/api/count') {
       if (method === 'POST' && request.headers.get('Sec-Fetch-Site') === 'cross-site') {
         return new Response('Forbidden', { status: 403, headers });
@@ -154,7 +186,7 @@ const page = `<!doctype html>
     <div class="display" aria-hidden="true"></div>
     <output class="sr" aria-label="Shared count" aria-live="polite"></output>
     <div class="row controls">
-      <p class="description">Everyone shares this counter. Each click is saved to SQLite on the host machine.</p>
+      <p class="description">Open a second window and click Increment. WebSockets keep every window in sync.</p>
       <button type="button" disabled>Increment <span aria-hidden="true">+</span></button>
     </div>
     <p class="error" role="alert"></p>
@@ -170,6 +202,20 @@ const page = `<!doctype html>
   const button = document.querySelector('button');
   const error = document.querySelector('.error');
   let busy = false;
+  let latest = -1;
+  let socket;
+  let retry;
+  let retryDelay = 1000;
+  let heartbeat;
+  let deadline;
+
+  function showCount(count) {
+    // A slower HTTP response can arrive after a newer WebSocket broadcast.
+    if (!Number.isSafeInteger(count) || count <= latest) return;
+    latest = count;
+    render(count);
+    output.value = String(count);
+  }
 
   function render(value) {
     const digits = String(value).padStart(6, '0');
@@ -189,17 +235,17 @@ const page = `<!doctype html>
     try {
       const response = await fetch('/api/count', { method, signal: AbortSignal.timeout(8000) });
       if (!response.ok) throw new Error();
-      const { count } = await response.json();
-      if (output.value !== String(count)) {
-        render(count);
-        output.value = String(count);
+      showCount((await response.json()).count);
+      if (!statusLabel.classList.contains('live')) {
+        statusLabel.textContent = 'Polling';
+        statusLabel.className = 'status';
       }
-      statusLabel.textContent = 'Live';
-      statusLabel.className = 'status live';
       error.textContent = '';
     } catch {
-      statusLabel.textContent = 'Offline';
-      statusLabel.className = 'status offline';
+      if (!statusLabel.classList.contains('live')) {
+        statusLabel.textContent = 'Offline';
+        statusLabel.className = 'status offline';
+      }
       error.textContent = method === 'POST'
         ? 'Could not confirm your click. The counter will refresh automatically.'
         : 'Could not reach the counter. Trying again shortly.';
@@ -209,11 +255,76 @@ const page = `<!doctype html>
     }
   }
 
+  function disconnect() {
+    clearTimeout(retry);
+    clearTimeout(deadline);
+    clearTimeout(heartbeat);
+    const old = socket;
+    socket = undefined;
+    old?.close();
+    statusLabel.className = 'status';
+    statusLabel.textContent = 'Connecting';
+  }
+
+  function connect() {
+    if (socket) return;
+    if (!navigator.onLine) {
+      statusLabel.textContent = 'Offline';
+      statusLabel.className = 'status offline';
+      return;
+    }
+    clearTimeout(retry);
+    const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = socket = new WebSocket(protocol + '//' + location.host + '/api/live');
+    function reconnect() {
+      if (socket !== ws) return;
+      disconnect();
+      update('GET');
+      retry = setTimeout(connect, retryDelay);
+      retryDelay = Math.min(retryDelay * 2, 15000);
+    }
+    deadline = setTimeout(reconnect, 8000);
+    ws.onclose = reconnect;
+    ws.onmessage = event => {
+      if (socket !== ws) return;
+      clearTimeout(deadline);
+      clearTimeout(heartbeat);
+      if (event.data !== 'pong') {
+        showCount(JSON.parse(event.data).count);
+        statusLabel.textContent = 'Live';
+        statusLabel.className = 'status live';
+        error.textContent = '';
+        button.disabled = busy;
+        retryDelay = 1000;
+      }
+      heartbeat = setTimeout(() => {
+        if (ws.readyState !== WebSocket.OPEN) return reconnect();
+        ws.send('ping');
+        deadline = setTimeout(reconnect, 8000);
+      }, 25000);
+    };
+  }
+
   render('––––––');
-  update('GET');
+  connect();
   button.addEventListener('click', () => update('POST'));
-  setInterval(() => { if (!document.hidden) update('GET'); }, 10000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) update('GET'); });
+  setInterval(() => {
+    if (!document.hidden && !statusLabel.classList.contains('live')) update('GET');
+  }, 10000);
+  window.addEventListener('online', connect);
+  window.addEventListener('offline', () => {
+    disconnect();
+    statusLabel.textContent = 'Offline';
+    statusLabel.className = 'status offline';
+  });
+  window.addEventListener('pagehide', disconnect);
+  window.addEventListener('pageshow', connect);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      connect();
+      update('GET');
+    }
+  });
 </script>
 </body>
 </html>`;

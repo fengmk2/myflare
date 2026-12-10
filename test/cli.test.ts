@@ -108,6 +108,41 @@ test('reject a wildcard as the server domain', async t => {
   await assert.rejects(fixture(t, '*.example.com'), /Invalid DNS hostname for MYFLARE_DOMAIN/);
 });
 
+test('shared counter broadcasts to both WebSockets and catches up a reconnecting client', { timeout: 30_000 }, async t => {
+  const { cli, port, call } = await fixture(t);
+  const host = '127.0.0.1';
+  await cli('deploy', 'examples/counter', '--host', host);
+  await call('/api/live', 'GET', host, 426);
+
+  const url = `ws://${host}:${port}/api/live`;
+  async function readCount(socket: WebSocket) {
+    const [message] = await once(socket, 'message', { signal: AbortSignal.timeout(5000) });
+    return JSON.parse(message.data);
+  }
+
+  const clients = [new WebSocket(url), new WebSocket(url)];
+  try {
+    assert.deepEqual(await Promise.all(clients.map(readCount)), [{ count: 0 }, { count: 0 }]);
+    // Subscribe before the POST, since the broadcast can arrive before its HTTP response.
+    const [first, second, response] = await Promise.all([
+      readCount(clients[0]), readCount(clients[1]), call('/api/count', 'POST', host),
+    ]);
+    assert.deepEqual(JSON.parse(response), { count: 1 });
+    assert.deepEqual([first, second], [{ count: 1 }, { count: 1 }]);
+
+    const closed = once(clients[0], 'close', { signal: AbortSignal.timeout(5000) });
+    clients[0].close();
+    const [event] = await closed;
+    assert.equal(event.code, 1000);
+    const [update] = await Promise.all([readCount(clients[1]), call('/api/count', 'POST', host)]);
+    assert.deepEqual(update, { count: 2 });
+    clients[0] = new WebSocket(url);
+    assert.deepEqual(await readCount(clients[0]), { count: 2 });
+  } finally {
+    for (const socket of clients) socket.close();
+  }
+});
+
 test('deploy, restart, upgrade and roll back a persistent Worker', { timeout: 60_000 }, async t => {
   const { root, cli, host, call, start, stop } = await fixture(t);
   await cli('deploy', 'examples/counter', '--host', host);
