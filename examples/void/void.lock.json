@@ -2,6 +2,7 @@
   "version": 1,
   "source": {
     "name": "void-demo",
+    "compatibility_date": "2026-10-01",
     "vars": {
       "DEMO_NAME": "Myflare",
       "DEMO_OPTIONS": {
@@ -25,7 +26,33 @@
         ]
       }
     },
-    "compatibility_date": "2026-03-24"
+    "compatibility_date": "2026-10-01",
+    "durable_objects": {
+      "bindings": [
+        {
+          "name": "COUNTER",
+          "class_name": "CounterDurableObject"
+        },
+        {
+          "name": "ApiRoomWs",
+          "class_name": "ApiRoomWs"
+        }
+      ]
+    },
+    "migrations": [
+      {
+        "tag": "void-durable-counter-v1",
+        "new_sqlite_classes": [
+          "CounterDurableObject"
+        ]
+      },
+      {
+        "tag": "void-ws-v1",
+        "new_sqlite_classes": [
+          "ApiRoomWs"
+        ]
+      }
+    ]
   },
-  "text": "{\n  \"name\": \"void-demo\",\n  \"vars\": {\n    \"DEMO_NAME\": \"Myflare\",\n    \"DEMO_OPTIONS\": {\n      \"maxLength\": 256,\n      \"tones\": [\n        \"casual\",\n        \"formal\"\n      ]\n    }\n  },\n  \"compatibility_date\": \"2026-03-24\"\n}\n"
+  "text": "{\n  \"name\": \"void-demo\",\n  \"vars\": {\n    \"DEMO_NAME\": \"Myflare\",\n    \"DEMO_OPTIONS\": {\n      \"maxLength\": 256,\n      \"tones\": [\n        \"casual\",\n        \"formal\"\n      ]\n    }\n  },\n  \"compatibility_date\": \"2026-10-01\",\n  \"durable_objects\": {\n    \"bindings\": [\n      {\n        \"name\": \"COUNTER\",\n        \"class_name\": \"CounterDurableObject\"\n      },\n      {\n        \"name\": \"ApiRoomWs\",\n        \"class_name\": \"ApiRoomWs\"\n      }\n    ]\n  },\n  \"migrations\": [\n    {\n      \"tag\": \"void-durable-counter-v1\",\n      \"new_sqlite_classes\": [\n        \"CounterDurableObject\"\n      ]\n    },\n    {\n      \"tag\": \"void-ws-v1\",\n      \"new_sqlite_classes\": [\n        \"ApiRoomWs\"\n      ]\n    }\n  ]\n}\n"
 }

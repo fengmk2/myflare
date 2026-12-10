@@ -1,6 +1,6 @@
 # Myflare
 
-Run Cloudflare Workers and SQLite-backed Durable Objects on your own Mac or Linux server. Myflare sends HTTP and WebSocket traffic to a separate [workerd](https://workerd.dev/) process for each app, using the request hostname to choose the app.
+Run Workers, Void apps and persistent services on your Mac or Linux server. Myflare sends HTTP and WebSocket traffic to a separate [workerd](https://workerd.dev/) process for each app, using the request hostname to choose the app.
 
 [Try the Void playground](https://void-demo.render.vip) · [Try the live counter](https://myflare.fengmk2.com) · [Read the example Worker](https://github.com/fengmk2/myflare/tree/main/examples/counter)
 
@@ -61,7 +61,53 @@ Install the app's dependencies in its project directory. Include a `wrangler.jso
 node dist/cli.js deploy /path/to/hello --host hello.localhost
 ```
 
-Every deploy bundles the JavaScript or TypeScript entry point into one ES module with esbuild. Myflare strips Cloudflare deployment settings such as `routes` and `account_id`. The remaining configuration must be supported by [workerd](https://workerd.dev/docs/cloudflare-compat/) without `--experimental`.
+Myflare bundles JavaScript and TypeScript with esbuild. The gateway owns hostnames and drops deployment settings like `routes` and `account_id`. For a prebuilt JS entry point, `no_bundle: true` snapshots the modules under its directory, including WebAssembly, text and binary imports. Keep that directory dedicated to build output. A static site can use `assets.directory` without a JS entry point.
+
+## Local services
+
+Myflare uses [workerd's native services](https://workerd.dev/docs/cloudflare-compat/#services) with `--experimental` on one machine. Experimental APIs can change when upgrading workerd. Data is scoped to the app name. Deploying an existing Cloudflare binding creates or opens a **local** resource. It never copies production data from Cloudflare.
+
+| Feature | How to deploy |
+| --- | --- |
+| Workers, WebSockets, Durable Objects and facets | Use a Wrangler or Void build with local classes. Facets run inside a parent Durable Object. |
+| D1, KV, R2 and static assets | Declare `d1_databases`, `kv_namespaces`, `r2_buckets` or `assets`, or let Void generate them. |
+| Cron, Queues and Workflows | Use `triggers.crons`, `queues` and `workflows`. Producers and consumers share an app. |
+| Rate limiting, Secrets Store, Cache API | Use `ratelimits`, `secrets_store_secrets` or `caches.default`. Limits reset on restart. The cache is local to the app. |
+| Dynamic Workers, Python and service bindings | Deploy a [native workerd config](examples/native/config.capnp) with an HTTP socket named `http`. |
+
+For the native example, run the following from the repository root.
+
+```sh
+node dist/cli.js deploy examples/native --name native-lab --host native.localhost
+curl -H 'Host: native.localhost' http://127.0.0.1:8787/api/services/worker-loader
+curl -H 'Host: native.localhost' http://127.0.0.1:8787/api/services/python
+```
+
+In a directory without a Wrangler file, Myflare compiles `config.capnp` with `workerd compile --config-only` and snapshots the embedded code for rollback. Use only trusted configurations. They can declare extra listeners, disk services and outbound network policies. Use relative paths under `state/` for persistent disk services. Python downloads the Pyodide runtime on first use and caches it in the app's data directory.
+
+### D1 migrations
+
+Myflare runs pending SQL files in filename order before starting a release. Use Void's `db/migrations/`, Wrangler's `migrations/`, or specify `migrations_dir` per database inside the project. Use separate paths for multiple databases. A private workerd test runner applies the pending changes and their checksums in a batch per database. Editing an applied migration fails deployment. Add another file to change the schema.
+
+A failed SQL batch rolls back for that database. **Code rollback keeps all committed schema and data changes**, including migrations that completed before a startup error. Use backwards-compatible migrations and back up state before destructive schema changes. Local D1 has no Time Travel or read replicas.
+
+### Secrets Store
+
+Declare the binding in Wrangler configuration or in the optional Void overlay.
+
+```json
+{
+  "secrets_store_secrets": [
+    { "binding": "DEMO_SECRET", "store_id": "local", "secret_name": "demo-marker" }
+  ]
+}
+```
+
+Supply `MYFLARE_SECRET_<exact-app-name>__<NORMALIZED_SECRET_NAME>` to the **gateway** at startup. Uppercase the secret name and replace non-alphanumeric characters with underscores. Myflare forwards only the app's declared values to workerd. In a Worker, call `await env.DEMO_SECRET.get()`. Secret values stay out of release bundles. Use a secret manager for real values. The lab uses a disposable marker.
+
+```sh
+env 'MYFLARE_SECRET_void-demo__DEMO_MARKER=example' node dist/cli.js serve
+```
 
 ## Assign hostnames automatically
 
@@ -86,7 +132,7 @@ Myflare registers routes locally. For public HTTPS, set up [wildcard DNS and tun
 
 Keep the default Cloudflare target and run the app's normal production build. Myflare reads the [Cloudflare build output](https://void.cloud/guide/deployment) in `.cloudflare/output/v1` using Cloudflare's build output reader. The [example](https://github.com/fengmk2/myflare/tree/main/examples/void) uses Void 1.14.0 and Vite 8.4.2. Use Node.js 24.22+ on the 24.x line or 26.12+ for the Void build.
 
-With the Myflare gateway running, try this from the repository root.
+Start the gateway with the demo marker shown above, then run these commands from the repository root.
 
 ```sh
 cd examples/void
@@ -98,7 +144,9 @@ curl -H 'Host: void.localhost' http://127.0.0.1:8787/api/hello
 
 Open [void.localhost:8787](http://void.localhost:8787). The page loads JS and CSS from the build and calls the Worker for `/api/hello`. With the CLI on your PATH, run `myflare deploy . --void --host void.localhost` from any built Void app. The flag selects the build even when the project also contains a root Wrangler config. Use `--name` to override the app name. Rebuild before each deploy.
 
-Myflare supports one HTTP Worker, text and JSON variables, and static assets including SPA routing. It snapshots the Worker and assets together for rollback. Builds with assets use workerd's experimental static file support. The encoded deployment must fit in 32 MiB. Unsupported bindings such as D1 and KV fail before activation. Myflare does not provision managed resources, apply SQL migrations or implement the Void Platform API. Use the tunnel instructions below for a public hostname.
+The importer maps one Worker, local service bindings, scheduled and queue triggers, exported Durable Object and Workflow classes, text and JSON variables, and static assets. It snapshots code, SQL and assets together. The encoded deployment must fit in 32 MiB. Unsupported bindings fail before activation. Myflare does not provision Cloudflare accounts or implement the Void Platform API.
+
+Standard Void apps need no extra file. The [lab](examples/void/README.md) adds [myflare.jsonc](examples/void/myflare.jsonc) for local declarations beyond the generated build. Object fields merge and arrays append. An optional `entrypoint` module can re-export the original `myflare:worker` and add other classes. The [native example](examples/native) hosts the two checks that require Cap’n Proto.
 
 ## Monitor applications
 
@@ -150,7 +198,7 @@ Run each command from the repository root while the gateway is running.
 | `node dist/cli.js list` | List deployed apps and their hostnames. |
 | `node dist/cli.js logs counter` | Show the tail of the app log. |
 | `node dist/cli.js restart counter` | Restart the app with its current release. |
-| `node dist/cli.js rollback counter` | Swap the current and previous code releases. Durable Object data stays at its current version. |
+| `node dist/cli.js rollback counter` | Swap the current and previous code releases. State and database schemas stay at their current version. |
 | `node dist/cli.js delete counter` | Stop the app and remove its route. Stored app data remains on disk. |
 
 Myflare keeps its SQLite registry, app data and private administration socket in `~/.local/share/myflare`. Set `MYFLARE_HOME` to the same absolute path in both terminals to choose another directory. HTTP requests only reach Workers. The CLI communicates with the gateway over the local Unix socket.

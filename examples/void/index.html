@@ -43,6 +43,7 @@
           <a id="source" target="_blank" rel="noopener">View source</a>
         </div>
         <p id="description"></p>
+        <p id="service-note" hidden></p>
         <form>
           <div class="request">
             <div class="address"><b id="method"></b><code id="path"></code></div>
@@ -86,9 +87,12 @@
     <div class="heading"><h2 id="scope">What’s supported</h2><button id="close" aria-label="Close"></button></div>
     <p>This demo runs on a self-hosted workerd instance. We built it with Void 1.14’s Cloudflare target and deployed it with <code>myflare deploy --void</code>.</p>
     <h3>Supported today</h3>
-    <p>Myflare can import one HTTP Worker with text and JSON variables, static assets and routing rules. These tests send real requests to APIs, middleware, HTML pages, an SSE stream and a native WebSocket echo endpoint.</p>
+    <p>The tests exercise Void routes, middleware, streaming, WebSockets, static files and local services. Each service check calls a real endpoint and reads its result.</p>
+    <h3>Local services</h3>
+    <p>Durable Objects and experimental services run on one machine. State stays on that host, with no automatic failover. Some checks write demo data or increment shared counters.</p>
+    <p>Dynamic Workers and Python run on a separate native workerd deployment. Selecting either check or choosing <strong>Run all</strong> sends requests to <code>native-lab.render.vip</code>.</p>
     <h3>Current limits</h3>
-    <p>Run all covers the executable tests. Browse unsupported features to see what each one requires and which alternatives are available.</p>
+    <p>Browse the remaining gaps for details and available alternatives.</p>
     <button id="browse">Browse unsupported features</button>
     <a href="https://void.cloud/guide/deployment" target="_blank" rel="noopener">Void deployment guide ↗</a>
   </dialog>

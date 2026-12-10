@@ -19,7 +19,7 @@ async function freePort() {
   return address.port;
 }
 
-async function fixture(t: TestContext, domain?: string) {
+async function fixture(t: TestContext, domain?: string, extraEnv: NodeJS.ProcessEnv = {}) {
   const root = await mkdtemp(join(tmpdir(), 'myflare-'));
   const env: NodeJS.ProcessEnv = { ...process.env, MYFLARE_HOME: join(root, 'home') };
   delete env.MYFLARE_DOMAIN;
@@ -46,7 +46,7 @@ async function fixture(t: TestContext, domain?: string) {
 
   async function start(serverDomain?: string) {
     const child = spawn(process.execPath, ['dist/cli.js', 'serve', '--port', String(port)], {
-      env: { ...env, MYFLARE_DOMAIN: serverDomain },
+      env: { ...env, ...extraEnv, MYFLARE_DOMAIN: serverDomain },
     });
     daemon = child;
     let output = '';
@@ -259,8 +259,118 @@ test('deploy a Void build and roll back its Worker and assets together', { timeo
   assert.match(stdout, /https:\/\/another\.example\.com/);
   assert.equal(await call('/api/hello', 'GET', 'another.example.com'), 'two');
   await writeFile(join(worker, 'worker.config.json'), JSON.stringify({
-    ...config, env: { ...config.env, DB: { type: 'd1' } },
+    ...config, env: { ...config.env, AI: { type: 'ai' } },
   }));
-  await assert.rejects(cli('deploy', root, '--host', host), /Unsupported build binding: DB/);
+  await assert.rejects(cli('deploy', root, '--host', host), /Unsupported build binding: AI/);
   assert.equal(await call('/api/hello'), 'one');
+});
+
+test('import a Void app with local resources, migrate D1 and isolate releases by app', { timeout: 60_000 }, async t => {
+  const { root, cli, call, stop, start } = await fixture(t, 'test', { MYFLARE_SECRET_demo__MY_KEY: 'test-only' });
+  const output = join(root, '.cloudflare/output/v1');
+  const worker = join(output, 'workers/default');
+  await mkdir(join(worker, 'bundle'), { recursive: true });
+  await mkdir(join(root, 'db/migrations'), { recursive: true });
+  await writeFile(join(root, 'db/migrations/0001.sql'), 'CREATE TABLE items (id INTEGER PRIMARY KEY);');
+  await writeFile(join(output, 'config.json'), JSON.stringify({
+    producer: { name: 'tests', version: '1.0.0' }, buildContext: { isPreview: false, mode: 'production' },
+  }));
+  const config = {
+    name: 'demo', compatibilityDate: '2026-10-01',
+    env: {
+      DB: { type: 'd1', id: 'local' }, KV: { type: 'kv', id: 'local' }, FILES: { type: 'r2', name: 'test-data' },
+      COUNTER: { type: 'durable-object', worker: 'demo', exportName: 'Counter' },
+      TASK: { type: 'queue', name: 'task' }, RUN: { type: 'workflow', name: 'run', worker: 'demo', exportName: 'Run' },
+      LIMIT: { type: 'rate-limit', namespace: '123', simple: { limit: 100, period: 10 } },
+    },
+    triggers: [{ type: 'queue', name: 'task', maxBatchSize: 1 }, { type: 'scheduled', schedule: '0 * * * *' }],
+    exports: { Counter: { type: 'durable-object', storage: 'sqlite' }, Run: { type: 'workflow', name: 'run' } },
+    manifest: { type: 'complete', mainModule: 'index.js', modules: { 'index.js': { type: 'esm' } } },
+  };
+  const write = (env: object) => writeFile(join(worker, 'worker.config.json'), JSON.stringify({ ...config, env }));
+  await write({ ...config.env, KEY: { type: 'secrets-store-secret', storeId: 'local', secretName: 'my-key' } });
+  await writeFile(join(root, 'myflare.jsonc'), '{"entrypoint":"extra.ts","vars":{"MARKER":"wrapped"}}');
+  await writeFile(join(root, 'extra.ts'), "export * from 'myflare:worker'; export {default} from 'myflare:worker';");
+  await writeFile(join(worker, 'bundle/index.js'), `
+    import { DurableObject, WorkflowEntrypoint } from 'cloudflare:workers';
+    export class Counter extends DurableObject { read() { return 17; } }
+    export class Run extends WorkflowEntrypoint { async run() { return 42; } }
+    export default {
+      async queue() {}, async scheduled() {},
+      async fetch(req, env) {
+        if (req.method === 'POST') {
+          await env.DB.prepare('INSERT INTO items DEFAULT VALUES').run();
+          await env.KV.put('hello','kv');
+          await env.FILES.put('hello','r2');
+          await caches.default.put('https://example.com/',new Response('hit', { headers: { 'cache-control':'max-age=60' }}));
+        }
+        return Response.json([
+          await env.DB.prepare('SELECT COUNT(*) AS n FROM items').first('n'),
+          await env.KV.get('hello'), await (await env.FILES.get('hello'))?.text(),
+          await env.COUNTER.getByName('test').read(), (await env.LIMIT.limit({key:'test'})).success,
+          await env.KEY?.get() === 'test-only', env.MARKER, !!env.RUN && !!env.TASK,
+          await (await caches.default.match('https://example.com/'))?.text()
+        ]);
+      },
+    };
+  `);
+  const deploy = (name: string) => cli('deploy', root, '--void', '--name', name);
+  await deploy('demo');
+  const expected = [1, 'kv', 'r2', 17, true, true, 'wrapped', true, 'hit'];
+  assert.deepEqual(JSON.parse(await call('/', 'POST')), expected);
+  await stop();
+  await start('test');
+  assert.deepEqual(JSON.parse(await call('/')), expected);
+  await assert.rejects(deploy('second'), /MYFLARE_SECRET_second__MY_KEY/);
+  await write(config.env);
+  await deploy('second');
+  assert.deepEqual(JSON.parse(await call('/', 'GET', 'second.test')), [0, null, null, 17, true, false, 'wrapped', true, null]);
+  await writeFile(join(root, 'db/migrations/0002.sql'), 'INSERT INTO missing VALUES (123)');
+  await assert.rejects(deploy('demo'), /no such table/);
+  assert.deepEqual(JSON.parse(await call('/')), expected);
+});
+
+test('deploy Wrangler assets alone and prebuilt multi-module Workers', async t => {
+  const { root, cli, call, host } = await fixture(t);
+  await mkdir(join(root, 'public'));
+  await mkdir(join(root, 'out'));
+  const config = { name: 'demo', compatibility_date: '2026-03-24', assets: { directory: 'public' } };
+  await writeFile(join(root, 'public/index.html'), 'Static site');
+  const file = join(root, 'wrangler.json');
+  await writeFile(file, JSON.stringify(config));
+  await cli('deploy', root, '--host', host);
+  assert.equal(await call('/'), 'Static site');
+  await writeFile(join(root, 'out/value.txt'), 'from module');
+  await writeFile(join(root, 'out/app.mjs'), "import value from './value.txt'; export default { fetch() { return new Response(value); } };");
+  await writeFile(file, JSON.stringify({ ...config, main: 'out/app.mjs', no_bundle: true }));
+  await cli('deploy', root);
+  assert.equal(await call('/api'), 'from module');
+  await cli('rollback', 'demo');
+  assert.equal(await call('/'), 'Static site');
+});
+
+test('snapshot a native config.capnp and run a Dynamic Worker after restart', async t => {
+  const { root, cli, call, host } = await fixture(t);
+  await writeFile(join(root, 'config.capnp'), `
+    using Workerd = import "/workerd/workerd.capnp";
+    const config :Workerd.Config = (
+      services = [(name = "main", worker = (
+        modules = [(name = "index.js", esModule = embed "index.js")],
+        compatibilityDate = "2026-01-01", bindings = [(name = "LOADER", workerLoader = ())],
+      ))],
+      sockets = [(name = "http", http = (), service = "main")],
+    );`);
+  await writeFile(join(root, 'index.js'), `export default {
+    fetch(request, env) {
+      return env.LOADER.get('test', () => ({
+        compatibilityDate: '2026-01-01', mainModule: 'worker.js',
+        modules: { 'worker.js': 'export default {fetch(){return new Response("dynamic")}}' },
+      })).getEntrypoint().fetch(request);
+    }
+  };`);
+  await cli('deploy', root, '--host', host, '--name', 'demo');
+  assert.equal(await call('/'), 'dynamic');
+  await rm(join(root, 'index.js'));
+  await cli('restart', 'demo');
+  assert.equal(await call('/'), 'dynamic');
 });

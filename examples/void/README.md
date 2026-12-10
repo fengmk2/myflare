@@ -3,15 +3,17 @@
 [Open the live compatibility lab](https://void-demo.render.vip) to try a Void app running on self-hosted workerd. Start with the dynamic greeting and switch between casual and formal tones.
 
 - **Tests** runs a check when you select it. Use **Send request** to try different inputs. **Run all** runs the executable checks with their defaults. The error check expects an HTTP 422 response.
+- **Local services** covers Durable Objects and experimental bindings on the same machine as the Void app. Some checks write sample data or increment counters.
+- **Native companion** calls a separate workerd deployment at `https://native-lab.render.vip`. These two checks also run as part of **Run all**, including when you open the lab locally.
 - **Unsupported** lists features that the current Myflare importer cannot run. Choose one to read why and see available alternatives and documentation. These entries send no test requests. Copy the page URL to share a specific entry.
 
 ## Run locally
 
-Use Node.js 24.22 or later in the 24.x line, or Node.js 26.12+. From the repository root, build Myflare and keep the gateway running in one terminal.
+Use Node.js 24.22 or later in the 24.x line, or Node.js 26.12+. From the repository root, build Myflare and keep the gateway running in one terminal. The Secrets Store check uses a dummy marker for the app named `void-demo`.
 
 ```sh
 npm ci
-npm start
+env 'MYFLARE_SECRET_void-demo__DEMO_MARKER=example' node dist/cli.js serve
 ```
 
 In a second terminal, start at the repository root and deploy the example.
@@ -20,10 +22,13 @@ In a second terminal, start at the repository root and deploy the example.
 cd examples/void
 npm install
 npm run build
+npm run typecheck
 node ../../dist/cli.js deploy . --void --host void.localhost
 ```
 
 Open [void.localhost:8787](http://void.localhost:8787). After editing the app, repeat the build and deploy commands. The `--void` flag reads the Worker and static assets from `.cloudflare/output/v1`.
+
+The build generates route and binding types under `.void/`. The type check uses separate Worker and browser projects so Cloudflare globals and DOM types stay in their own environments.
 
 ## What to try
 
@@ -38,6 +43,22 @@ Open [void.localhost:8787](http://void.localhost:8787). After editing the app, r
 | `/sample.json`, `/go/sample` and `/data/sample` | Check the custom header and 60-second cache policy, follow a 302, or read the same JSON through an internal rewrite. |
 | `/client/settings` and `/api/missing` | Deep links under `/client/*` serve the app shell. Unknown API routes return 404. |
 
+## Native services
+
+The [service route](routes/api/services/%5Bid%5D.ts) returns JSON with `ok: true` after a successful check. A failed check returns `ok: false` and an error. Try `GET /api/services/d1`, or replace `d1` with another ID below.
+
+| ID | What the check does |
+| --- | --- |
+| `d1`, `kv`, `r2` | Read a seed row through `void/db` and round-trip sample values through `void/kv` and `void/storage`. |
+| `durable-state`, `facets` | Increment SQLite counters in a Durable Object and a child facet. |
+| `rooms`, `live` | Call a Void room action to read its connection count and publish a Live event. The publish check ends when the service accepts the event. |
+| `queues`, `workflows` | Wait for a queue consumer’s receipt and check the result of a durable workflow step. |
+| `cron` | Read the latest scheduled run. Allow up to a minute after startup for the first tick. |
+| `rate-limit`, `cache` | Check a shared rate-limit key and read a response back from the local Cache API. |
+| `secrets` | Confirm the Worker can read its marker. The endpoint returns only the configuration status. |
+
+The [native companion](../native) serves `/api/services/worker-loader` and `/api/services/python` with its own Cap’n Proto configuration. Both require network access to the companion host.
+
 ## Scope
 
-This example uses one HTTP Worker, public variables and workerd's experimental static assets. The socket uses a native `WebSocketPair`, and `void/sse` streams events from one request. Void's typed WebSocket rooms and `void/live` subscriptions require Durable Objects. Myflare's Void importer currently rejects additional exports, managed bindings such as D1 and KV, and non-HTTP triggers.
+Each deployment runs on one host. State stays local and there is no cluster failover. Durable state, facets, rooms and Live use Durable Objects. Other local services in this group are experimental. Rate-limit counters reset on restart.

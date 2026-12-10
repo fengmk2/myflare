@@ -1,6 +1,6 @@
 import {
-  ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Check as Tick, ChevronRight,
-  CircleCheck, CircleDashed, CircleOff, CircleX, Copy, Lightbulb, LoaderCircle,
+  ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Boxes, Check as Tick, ChevronRight,
+  CircleCheck, CircleDashed, CircleOff, CircleX, Copy, FlaskConical, Lightbulb, LoaderCircle,
   Play, Send, X, createElement, type IconNode,
 } from 'lucide';
 import { groups, run, snippet, type Check, type Result, type Values } from './checks';
@@ -245,12 +245,23 @@ function select() {
     update();
     return;
   }
-  current = checks.find(c => c.id === id) ?? checks[0];
+  // Keep links to feature notes useful when a service gains a live check.
+  const checkId = id.replace(/^unsupported-/, 'service-');
+  current = checks.find(c => c.id === checkId) ?? checks[0];
   picker.value = current.id;
   tab = 'body';
   $('#symbol').replaceChildren(icon(current.icon, 23));
-  $('h2').textContent = current.title;
+  $('#test-panel h2').textContent = current.title;
   $('#description').textContent = current.description;
+  const note = $('#service-note');
+  note.hidden = !current.service;
+  if (current.service === 'durable') {
+    note.replaceChildren(icon(Boxes, 16), 'Durable Objects · This service runs on one host without automatic failover.');
+  } else if (current.service) {
+    note.replaceChildren(icon(FlaskConical, 16), current.service === 'companion'
+      ? 'Experimental · Runs separately on native-lab.render.vip using a native workerd configuration.'
+      : 'Experimental · This service runs on one host without automatic failover.');
+  }
   $<HTMLAnchorElement>('#source').href = 'https://github.com/fengmk2/myflare/blob/main/examples/void/' + current.file;
   fields();
   update();

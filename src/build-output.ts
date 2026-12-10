@@ -1,8 +1,9 @@
 import { readBuildOutput } from '@cloudflare/build-output-utils';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 
-function collectAssets(root: string) {
+export function collectAssets(root: string) {
+  if (!lstatSync(root).isDirectory()) throw new Error('Expected an asset directory: ' + root);
   const files: Record<string, string> = Object.create(null);
   let bytes = 0;
   for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
@@ -10,8 +11,8 @@ function collectAssets(root: string) {
     if (!entry.isFile()) continue;
     const path = join(entry.parentPath, entry.name);
     const key = relative(root, path);
-    if (key.split('/').some(part => ['.git', '.vite', '.wrangler'].includes(part))) continue;
-    if (/^\.(env|dev\.vars)(\.|$)/.test(entry.name)) throw new Error('Remove private files from assets: ' + key);
+    if (key.split('/').some(part => ['.git', '.vite', '.wrangler', '.cloudflare', '.myflare', 'node_modules'].includes(part))) continue;
+    if (/^\.(env|dev\.vars|npmrc)(\.|$)|\.(?:pem|key|sqlite)$/.test(entry.name)) throw new Error('Remove private files from assets: ' + key);
     bytes += statSync(path).size;
     if (bytes > 24 * 1024 * 1024) throw new Error('Static files exceed the 32 MiB encoded deployment limit');
     files[key] = readFileSync(path, 'base64');
@@ -33,32 +34,100 @@ export async function readWorkerBuild(folder: string) {
   if (!entry.startsWith(bundleDir + '/') || !Object.hasOwn(config.manifest!.modules, main)) {
     throw new Error('Invalid Worker entry point: ' + main);
   }
-  if (config.triggers?.some(trigger => trigger.type !== 'fetch') || config.exports && Object.keys(config.exports).length) {
-    throw new Error('Myflare currently accepts HTTP Worker builds without extra triggers or exported services.');
-  }
   const vars: Record<string, unknown> = Object.create(null);
-  let binding: string | undefined;
-  for (const [key, value] of Object.entries(config.env ?? {})) {
-    if (value.type === 'text' || value.type === 'json') vars[key] = value.value;
-    else if (value.type === 'assets' && assetsDir && !binding) binding = key;
-    else throw new Error('Unsupported build binding: ' + key + ' (' + value.type + ')');
-  }
-  return {
-    entry,
-    assets: assetsDir ? collectAssets(assetsDir) : undefined,
-    config: {
-      name: config.name,
-      compatibility_date: config.compatibilityDate,
-      compatibility_flags: config.compatibilityFlags,
-      vars,
-      assets: assetsDir ? {
-        directory: './public',
-        binding,
-        html_handling: config.assets?.htmlHandling,
-        not_found_handling: config.assets?.notFoundHandling,
-        run_worker_first: config.assets?.runWorkerFirst,
-        base_path: config.assets?.basePath,
-      } : undefined,
-    },
+  const mapped: Record<string, unknown> = {
+    name: config.name, compatibility_date: config.compatibilityDate,
+    compatibility_flags: config.compatibilityFlags, vars,
   };
+  const classes: Record<string, unknown> = Object.create(null);
+  for (const [key, value] of Object.entries(config.exports ?? {})) {
+    if (value.type === 'worker' || value.type === 'workflow') continue;
+    if (value.type !== 'durable-object' || value.state === 'transferred' || value.state === 'expecting-transfer') {
+      throw new Error('Unsupported build export: ' + key);
+    }
+    classes[key] = value.state === 'renamed'
+      ? { type: value.type, state: value.state, renamed_to: value.renamedTo }
+      : value;
+  }
+  const producers = [], consumers = [], objects = [], crons = [];
+  const databases = [], namespaces = [], buckets = [], workflows = [], limits = [], secrets = [];
+  let assetBinding: string | undefined;
+  for (const [binding, value] of Object.entries(config.env ?? {})) {
+    switch (value.type) {
+      case 'text':
+      case 'json':
+        vars[binding] = value.value;
+        break;
+      case 'assets':
+        if (!assetsDir || assetBinding) throw new Error('Invalid assets binding: ' + binding);
+        assetBinding = binding;
+        break;
+      case 'd1':
+        // Void uses the same "local" placeholder for different resources.
+        databases.push({ binding, database_name: value.name, database_id: value.id === 'local' ? undefined : value.id });
+        break;
+      case 'kv':
+        namespaces.push({ binding, id: !value.id || value.id === 'local' ? binding : value.id });
+        break;
+      case 'r2':
+        buckets.push({ binding, bucket_name: value.name || binding });
+        break;
+      case 'queue':
+        if (value.deliveryDelay) throw new Error('workerd cannot configure queue deliveryDelay: ' + binding);
+        producers.push({ binding, queue: value.name || binding });
+        break;
+      case 'rate-limit':
+        limits.push({ name: binding, namespace_id: value.namespace, simple: value.simple });
+        break;
+      case 'secrets-store-secret':
+        secrets.push({ binding, store_id: value.storeId, secret_name: value.secretName });
+        break;
+      case 'durable-object':
+      case 'workflow':
+        if (value.worker !== config.name) throw new Error('Cross-Worker binding requires config.capnp: ' + binding);
+        if (value.type === 'workflow') workflows.push({ binding, name: value.name, class_name: value.exportName });
+        else objects.push({ name: binding, class_name: value.exportName });
+        break;
+      case 'unsafe:durable_object_namespace': {
+        // Void can emit this shape for local namespaces during Wrangler conversion.
+        const { class_name, ...rest } = value;
+        if (typeof class_name !== 'string' || Object.keys(rest).some(k => !['type', 'dev'].includes(k))) {
+          throw new Error('Invalid local Durable Object: ' + binding);
+        }
+        objects.push({ name: binding, class_name });
+        break;
+      }
+      case 'worker-loader':
+        throw new Error('Dynamic Workers need a native config.capnp deployment: ' + binding);
+      default:
+        throw new Error('Unsupported build binding: ' + binding + ' (' + value.type + ')');
+    }
+  }
+  for (const trigger of config.triggers ?? []) {
+    if (trigger.type === 'fetch') continue;
+    if (trigger.type === 'scheduled') crons.push(trigger.schedule);
+    else if (trigger.type === 'queue') {
+      consumers.push({
+        queue: trigger.name, dead_letter_queue: trigger.deadLetterQueue, max_batch_size: trigger.maxBatchSize,
+        max_batch_timeout: trigger.maxBatchTimeout, max_concurrency: trigger.maxConcurrency,
+        max_retries: trigger.maxRetries, retry_delay: trigger.retryDelay, visibility_timeout_ms: trigger.visibilityTimeoutMs,
+      });
+    } else throw new Error('Unsupported build trigger: ' + trigger.type);
+  }
+  if (databases.length) mapped.d1_databases = databases;
+  if (namespaces.length) mapped.kv_namespaces = namespaces;
+  if (buckets.length) mapped.r2_buckets = buckets;
+  if (limits.length) mapped.ratelimits = limits;
+  if (secrets.length) mapped.secrets_store_secrets = secrets;
+  if (workflows.length) mapped.workflows = workflows;
+  if (objects.length) mapped.durable_objects = { bindings: objects };
+  if (Object.keys(classes).length) mapped.exports = classes;
+  if (crons.length) mapped.triggers = { crons };
+  if (consumers.length || producers.length) mapped.queues = { producers, consumers };
+  if (assetsDir) mapped.assets = {
+    directory: './public', binding: assetBinding,
+    html_handling: config.assets?.htmlHandling, not_found_handling: config.assets?.notFoundHandling,
+    run_worker_first: config.assets?.runWorkerFirst, base_path: config.assets?.basePath,
+  };
+  return { entry, assets: assetsDir ? collectAssets(assetsDir) : undefined, config: mapped };
 }

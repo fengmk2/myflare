@@ -1,7 +1,9 @@
 import {
   Route, Braces, ArrowLeftRight, TextCursorInput, ShieldCheck, Fingerprint, CodeXml,
   CornerDownRight, CircleAlert, Radio, Cable, FileCode2, FileBox, Signpost, Split,
-  PanelsTopLeft, Box, ShieldX, RefreshCw, FileJson, type IconNode,
+  PanelsTopLeft, Box, ShieldX, RefreshCw, FileJson, Database, KeyRound, HardDrive,
+  Boxes, Layers, ListChecks, Workflow, Clock, Gauge, Archive, LockKeyhole,
+  Code, FileCode, Users, Rss, type IconNode,
 } from 'lucide';
 import { fetch as voidFetch } from 'void/client';
 
@@ -14,6 +16,7 @@ export type Check = {
   fields?: Field[]; request: (v: Values) => RequestSpec;
   verify?: (reply: Reply, v: Values) => boolean;
   variants?: Values[];
+  service?: 'local' | 'durable' | 'companion';
 };
 const name = { key: 'name', label: 'Name', initial: 'Luna', max: 64 };
 const message = { key: 'message', label: 'Message', initial: 'Hello, Myflare! 👋', max: 256 };
@@ -22,6 +25,17 @@ const hello = (data: any) => data?.message === 'Hello from Void';
 const sample = (data: any) => data?.source === 'static' && data.framework === 'Void'
   && data.platform === 'Myflare' && data.runtime === 'workerd';
 const methods = ['GET', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
+
+function service(id: string, title: string, icon: IconNode, description: string, companionFile?: string): Check {
+  const origin = companionFile ? 'https://native-lab.render.vip' : '';
+  return {
+    id: 'service-' + id, title, icon, description,
+    service: companionFile ? 'companion' : ['durable-state', 'rooms', 'live', 'facets'].includes(id) ? 'durable' : 'local',
+    file: companionFile ? '../native/' + companionFile : 'routes/api/services/[id].ts',
+    request: get(origin + '/api/services/' + id),
+    verify: ({ data }) => data?.ok === true,
+  };
+}
 
 export const groups: { title: string; items: Check[] }[] = [
   { title: 'Routes and requests', items: [
@@ -69,6 +83,42 @@ export const groups: { title: string; items: Check[] }[] = [
           : response.status === 400 && data?.issues?.[0]?.issues?.[0]?.path === 'limit';
       },
     },
+  ] },
+  { title: 'Local services', items: [
+    service('d1', 'D1 database', Database,
+      'Use void/db to read a seed row from the local D1 database and verify the migration ran.'),
+    service('kv', 'Workers KV', KeyRound,
+      'Write a JSON value through void/kv and check that the stored value matches.'),
+    service('r2', 'R2 object storage', HardDrive,
+      'Store a text object with void/storage and read it back from the local bucket.'),
+    service('durable-state', 'Durable Objects', Boxes,
+      'Increment a counter in a SQLite-backed Durable Object and inspect its new value.'),
+    service('facets', 'Durable Object facets', Layers,
+      'Call a child object inside a Durable Object and check its own SQLite counter.'),
+    service('rooms', 'WebSocket rooms', Users,
+      'Call the inspect action on the Void room at /api/room and read its active connection count.'),
+    service('live', 'Live publishing', Rss,
+      'Publish an event to a Void Live topic. This check verifies that the publisher accepts the event.'),
+    service('queues', 'Queues', ListChecks,
+      'Send a job to a local queue and wait for the consumer to confirm delivery.'),
+    service('workflows', 'Workflows', Workflow,
+      'Run a workflow and check the result of a durable step that can safely replay.'),
+    service('cron', 'Cron triggers', Clock,
+      'Read the last scheduled run. The job runs every minute in UTC. A new deployment may need a minute to record its first run.'),
+    service('rate-limit', 'Rate limits', Gauge,
+      'Check the shared demo key. Both allowed and throttled requests confirm that the local rate limiter responded.'),
+    service('cache', 'Cache API', Archive,
+      'Write a response to the local cache and read it back with caches.default.match().'),
+    service('secrets', 'Secrets Store', LockKeyhole,
+      'Check that the Worker can read a demo marker from Secrets Store. The response only reports whether it is configured.'),
+  ] },
+  { title: 'Native companion', items: [
+    service('worker-loader', 'Dynamic Workers', Code,
+      'Load a Worker at runtime and inspect its response from a separate JavaScript isolate.', 'index.js'),
+    service('python', 'Python Workers', FileCode,
+      'Run Python on Pyodide and inspect the SHA-256 digest of a sample message.', 'entry.py'),
+  ] },
+  { title: 'Request handling', items: [
     {
       id: 'context', title: 'Middleware', icon: Fingerprint, file: 'routes/api/_middleware.ts',
       description: 'Compare the request ID in the response body with the X-Request-Id header set by middleware.',
@@ -243,7 +293,8 @@ async function execute(check: Check, v: Values, progress: (body: string) => void
   const ok = (['validate', 'error', 'missing'].includes(check.id) || response.status === (spec.method === 'OPTIONS' ? 204 : 200))
     && !!check.verify?.({ data, response, text }, v);
   return { ok, status, headers, body: data === undefined ? text : pretty(data),
-    details: response.redirected ? 'Final URL ' + response.url : undefined };
+    details: check.service && !ok && typeof data?.error === 'string' ? data.error
+      : response.redirected ? 'Final URL ' + response.url : undefined };
 }
 
 export async function run(check: Check, values: Values, progress: (body: string) => void): Promise<Result> {

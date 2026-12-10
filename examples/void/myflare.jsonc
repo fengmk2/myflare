@@ -1,0 +1,12 @@
+{
+  "entrypoint": "./myflare.js",
+  "exports": {
+    "FacetHost": { "type": "durable-object", "storage": "sqlite" }
+  },
+  "ratelimits": [
+    { "name": "DEMO_LIMITER", "namespace_id": "1001", "simple": { "limit": 2, "period": 10 } }
+  ],
+  "secrets_store_secrets": [
+    { "binding": "DEMO_SECRET", "store_id": "local", "secret_name": "demo-marker" }
+  ]
+}

@@ -9,7 +9,7 @@ import { startDashboard } from './dashboard.ts';
 import { accessConfig } from './access.ts';
 import { GatewayMetrics } from './metrics.ts';
 import { appName, control, home, hostname, type Bundle } from './project.ts';
-import { recentLogs, start, stop } from './runtime.ts';
+import { recentLogs, start, stop, validateBundle } from './runtime.ts';
 
 interface App {
   name: string;
@@ -166,7 +166,7 @@ export async function serve(port: number) {
         if (db.prepare('SELECT name FROM apps WHERE host = ? AND name <> ?').get(host, name)) {
           throw new Error('Hostname already assigned: ' + host);
         }
-        if (!command.bundle?.source || command.bundle.config?.main !== 'index.js') throw new Error('Invalid bundle');
+        validateBundle(command.bundle);
         next = { name, host, current: JSON.stringify(command.bundle), previous: old?.current ?? null };
         break;
       }

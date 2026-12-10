@@ -1,7 +1,7 @@
 {
   "name": "myflare",
-  "version": "0.4.0",
-  "description": "Self-host your Workers and Durable Objects on one machine with workerd.",
+  "version": "0.5.0",
+  "description": "Run Workers, Void apps, D1, KV, R2 and more on your own machine with workerd.",
   "type": "module",
   "license": "MIT",
   "repository": {

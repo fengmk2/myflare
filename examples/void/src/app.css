@@ -142,6 +142,11 @@ h2 { font-size: 23px; font-weight: 680; line-height: 1.35; letter-spacing: -.65p
 #source, #close { margin-left: auto; color: var(--muted); font-size: 13px; gap: 3px }
 #source:hover, #close:hover { color: var(--purple) }
 #description { font-size: 14px; color: var(--muted); margin: 13px 0 22px; line-height: 1.7 }
+#service-note {
+  display: flex; align-items: flex-start; gap: 7px; color: #5942ae; font-size: 13px;
+  margin: -9px 0 21px; line-height: 1.6;
+}
+#service-note svg { margin-top: 2px }
 .request { gap: 12px }
 .address {
   height: 45px; padding: 0 14px; gap: 13px; min-width: 0; flex: 1;
@@ -149,6 +154,8 @@ h2 { font-size: 23px; font-weight: 680; line-height: 1.35; letter-spacing: -.65p
 }
 #method { font-size: 12px; font-weight: 740; letter-spacing: .25px; color: #05795b; padding: 2px 7px; background: #def5ec; border-radius: 5px }
 #path { font-size: 14px; color: #343750; overflow: auto; scrollbar-width: thin; white-space: nowrap }
+#service-note:not([hidden]) + form .address { min-height: 45px; height: auto; padding-block: 8px }
+#service-note:not([hidden]) + form #path { max-height: none; white-space: normal; overflow-wrap: anywhere }
 #send { color: white; background: var(--purple); box-shadow: 0 2px 3px #29167b21; height: 45px }
 #send:not(:disabled):hover { background: #5132c9; color: white }
 #send:disabled { opacity: .68 }
@@ -241,8 +248,10 @@ dialog a { color: var(--purple); margin-top: 20px; font-size: 14px; justify-cont
   .feature-links { font-size: 13px; margin-top: 18px; padding-top: 15px }
   .heading { gap: 9px }
   #description { margin: 10px 0 15px; font-size: 13px }
+  #service-note { margin: -3px 0 15px; font-size: 12px }
   #source { font-size: 12px }
   .request { gap: 8px; flex-wrap: wrap }
+  #service-note:not([hidden]) + form .request { flex-direction: column; align-items: stretch }
   .address { min-height: 40px; height: auto; padding: 3px 7px; gap: 6px }
   #method { padding: 1px 4px; font-size: 11px }
   #send { padding-inline: 10px }
