@@ -129,6 +129,7 @@ pre { white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.7 ui-monospace,m
 #deploy-result.alert { background:#fff1ed }
 #deploy-result.success { background:#eaf8f1; color:#097552 }
 #deploy-result a { display:flex; margin-top:5px; width:fit-content; max-width:100%; text-decoration:underline }
+#deploy-result progress { display:block; width:100%; height:8px; margin-top:7px; accent-color:#cf4812 }
 #deploy-actions { justify-content:flex-end; margin-top:22px }
 #publish:disabled { cursor:not-allowed }
 @media(max-width:920px) {
@@ -239,7 +240,7 @@ pre { white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.7 ui-monospace,m
     <h2 id="deploy-title">Deploy an application</h2>
     <button id="dismiss" aria-label="Close deployment"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
   </div>
-  <p class="muted">Choose a trusted <code>.myflare</code> package created with the <strong>myflare-deploy</strong> skill’s <code>pack</code> command. Maximum 32 MiB.</p>
+  <p class="muted">Choose a trusted <code>.myflare</code> package created with the <strong>myflare-deploy</strong> skill’s <code>pack</code> command. Maximum <span id="deploy-limit"></span>.</p>
   <input id="package" type="file" accept=".myflare" aria-label="Release package">
   <section id="review" hidden>
     <dl>
@@ -464,6 +465,7 @@ async function refresh() {
     const enabled = !local && data.deployEnabled === true;
     $('#deploy').hidden = !enabled;
     $('#read-only').hidden = enabled;
+    if (enabled) $('#deploy-limit').textContent = byteLimit(deploymentLimits().max);
     if (!enabled && upload.open) upload.close();
     $('#warning').hidden = true;
     connection('Gateway online', 'running');
@@ -501,6 +503,18 @@ function validHost(host) {
   return typeof host === 'string' && host.length <= 253 &&
     host.split('.').every(part => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(part));
 }
+const MiB = 1024 * 1024;
+function deploymentLimits() {
+  const {maxDeploymentBytes:max, chunkBytes:chunk} = data;
+  if ([max, chunk].every(n => Number.isSafeInteger(n) && n > 0)) return {max, chunk};
+  return {max:32 * MiB, chunk:32 * MiB};
+}
+function byteLimit(bytes) {
+  return bytes % MiB === 0 ? count(bytes / MiB) + ' MiB' : count(bytes) + ' bytes';
+}
+function tooLarge(max) {
+  report('The package exceeds the ' + byteLimit(max) + ' limit.', 'alert');
+}
 $('#deploy').onclick = () => {
   if (!local && data?.deployEnabled === true && !uploading) {
     clearRelease();
@@ -519,7 +533,8 @@ pack.onchange = async () => {
   const file = pack.files[0];
   if (!file) return;
   if (!/\.myflare$/i.test(file.name)) return report('Choose a .myflare package.', 'alert');
-  if (file.size > 32 * 1024 * 1024) return report('The package exceeds the 32 MiB limit.', 'alert');
+  const {max} = deploymentLimits();
+  if (file.size > max) return tooLarge(max);
   report('Checking package…');
   try {
     const bytes = await file.arrayBuffer();
@@ -561,22 +576,56 @@ pack.onchange = async () => {
   }
 };
 publish.onclick = async () => {
-  if (uploading || !release || local || !data?.deployEnabled || (release.mode === 'update' && !confirmUpdate.checked)) return;
+  if (uploading || !release || local || data?.deployEnabled !== true || (release.mode === 'update' && !confirmUpdate.checked)) return;
   const { name, target, bytes, mode, sha256 } = release;
+  const {max, chunk} = deploymentLimits();
+  const total = bytes.byteLength;
+  if (total > max) return tooLarge(max);
   release = undefined;
   uploading = pack.disabled = publish.disabled = confirmUpdate.disabled = $('#dismiss').disabled = $('#cancel-deploy').disabled = true;
   report('Deploying ' + name + '…');
+  let final = false;
   try {
-    const response = await fetch('/api/deploy', {
-      method:'POST', headers:{'Content-Type':'application/json', 'X-Myflare-Deploy':mode}, body:bytes,
-      redirect:'manual', credentials:'same-origin', cache:'no-store', signal:AbortSignal.timeout(180000),
-    });
-    if (response.status === 401 || response.status === 403 || response.type === 'opaqueredirect') return signIn();
-    const result = await response.json();
-    if (!response.ok) {
-      const reason = typeof result?.error === 'string' ? result.error.slice(0, 240) : 'Request failed.';
-      report('Deployment rejected. ' + reason, 'alert');
-      return;
+    const id = total > chunk ? crypto.randomUUID() : null;
+    let result;
+    for (let start = 0; start < total; start += chunk) {
+      if (!upload.open || data?.deployEnabled !== true) return;
+      const end = Math.min(start + chunk, total);
+      final = end === total;
+      const headers = {'Content-Type':'application/json', 'X-Myflare-Deploy':mode};
+      if (id) {
+        headers['Content-Type'] = 'application/octet-stream';
+        headers['X-Myflare-Upload'] = id;
+        headers['X-Myflare-SHA256'] = sha256;
+        headers['X-Myflare-Range'] = 'bytes ' + start + '-' + (end - 1) + '/' + total;
+        const bar = element('progress');
+        bar.max = total;
+        bar.value = start;
+        bar.setAttribute('aria-label', 'Package upload');
+        report('Uploading ' + name + ' · Part ' + (1 + start / chunk) + ' of ' + Math.ceil(total / chunk) +
+          ' · ' + Math.floor(100 * start / total) + '% confirmed').append(bar);
+      }
+      const response = await fetch('/api/deploy', {
+        method:'POST', headers, body:id ? new Uint8Array(bytes, start, end - start) : bytes,
+        redirect:'manual', credentials:'same-origin', cache:'no-store', signal:AbortSignal.timeout(180000),
+      });
+      if (response.status === 401 || response.status === 403 || response.type === 'opaqueredirect') return signIn();
+      result = await response.json().catch(() => null);
+      if (!response.ok) {
+        const fallback = {
+          409:'The app or upload changed. Refresh and review the package.',
+          413:'The package or upload part exceeds the gateway limit.',
+          429:'Too many requests. Wait before starting a new deployment.',
+        }[response.status] || 'Request failed.';
+        const reason = typeof result?.error === 'string' ? result.error.slice(0, 240) : fallback;
+        report('Deployment rejected (HTTP ' + response.status + '). ' + reason, 'alert');
+        return;
+      }
+      if (response.status !== 200) throw new Error();
+      if (!final && (result?.received !== end || result.total !== total)) {
+        report('Upload stopped. The gateway did not confirm the expected byte range.', 'alert');
+        return;
+      }
     }
     const url = new URL(result.url);
     if (result.name !== name || result.status !== 'running' || result.sha256 !== sha256 ||
@@ -590,7 +639,8 @@ publish.onclick = async () => {
     link.append(icon('out'));
     report(name + ' is running.', 'success').append(link);
   } catch {
-    report('Deployment status is unknown. Check the application before submitting again.', 'alert');
+    report(final ? 'Deployment status is unknown. Check the application before submitting again.'
+      : 'Upload stopped before the final part. Check your connection before starting again.', 'alert');
   } finally {
     uploading = $('#dismiss').disabled = $('#cancel-deploy').disabled = confirmUpdate.disabled = false;
     $('#cancel-deploy').textContent = 'Close';

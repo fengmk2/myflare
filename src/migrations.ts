@@ -1,3 +1,4 @@
+import { maxPackageBytes } from './limits.ts';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
@@ -44,7 +45,7 @@ export function collectMigrations(folder: string, config: Record<string, any>): 
     for (const name of files) {
       const file = join(directory, name);
       bytes += statSync(file).size;
-      if (bytes > 32 * 1024 * 1024) throw new Error('D1 migrations exceed the 32 MiB deployment limit.');
+      if (bytes > maxPackageBytes) throw new Error('D1 migrations exceed the 256 MiB deployment limit.');
       migrations.push({ binding, name, sql: readFileSync(file, 'utf8') });
     }
   }

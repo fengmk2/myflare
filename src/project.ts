@@ -2,10 +2,11 @@ import { build } from 'esbuild';
 import { execFile } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { promisify } from 'node:util';
+import { maxBinaryBytes } from './limits.ts';
 import { collectMigrations } from './migrations.ts';
 import { collectAssets, readWorkerBuild } from './build-output.ts';
 import { parse, printParseErrorCode, type ParseError } from 'jsonc-parser';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 
@@ -86,10 +87,9 @@ function prebuilt(entry: string) {
       const path = join(dir, item.name);
       if (item.isDirectory()) walk(path);
       else if (item.isFile() && path !== entry && /\.(?:[cm]?js|wasm|txt|html|sql|bin)$/.test(item.name)) {
-        const bytes = readFileSync(path);
-        size += bytes.length;
-        if (size > 24 * 1024 * 1024) throw new Error('Prebuilt modules exceed the deployment limit');
-        files[relative(root, path)] = bytes.toString('base64');
+        size += statSync(path).size;
+        if (size > maxBinaryBytes) throw new Error('Prebuilt modules exceed the deployment limit');
+        files[relative(root, path)] = readFileSync(path, 'base64');
       }
     }
   }
@@ -103,7 +103,7 @@ export async function bundle(folder: string, override?: string, useVoid = false)
     const name = appName(override ?? basename(resolve(folder)));
     // Resolve imports and embed modules at deploy time. Only the portable config goes in the registry.
     const { stdout } = await promisify(execFile)(workerd, ['compile', '--config-only', 'config.capnp'], {
-      cwd: folder, encoding: 'buffer', maxBuffer: 24 * 1024 * 1024,
+      cwd: folder, encoding: 'buffer', maxBuffer: maxBinaryBytes,
     });
     return { name, bundle: { native: true, config: { name }, source: stdout.toString('base64') } };
   }

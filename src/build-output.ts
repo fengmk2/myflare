@@ -1,3 +1,4 @@
+import { maxBinaryBytes } from './limits.ts';
 import { readBuildOutput } from '@cloudflare/build-output-utils';
 import { lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
@@ -14,7 +15,7 @@ export function collectAssets(root: string) {
     if (key.split('/').some(part => ['.git', '.vite', '.wrangler', '.cloudflare', '.myflare', 'node_modules'].includes(part))) continue;
     if (/^\.(env|dev\.vars|npmrc)(\.|$)|\.(?:pem|key|sqlite)$/.test(entry.name)) throw new Error('Remove private files from assets: ' + key);
     bytes += statSync(path).size;
-    if (bytes > 24 * 1024 * 1024) throw new Error('Static files exceed the 32 MiB encoded deployment limit');
+    if (bytes > maxBinaryBytes) throw new Error('Static files exceed the 256 MiB encoded deployment limit');
     files[key] = readFileSync(path, 'base64');
   }
   return files;

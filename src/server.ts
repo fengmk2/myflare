@@ -1,6 +1,6 @@
 import { once } from 'node:events';
 import { chmodSync, lstatSync, mkdirSync, unlinkSync } from 'node:fs';
-import { createServer, type IncomingMessage } from 'node:http';
+import { createServer } from 'node:http';
 import { createConnection } from 'node:net';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -9,6 +9,8 @@ import { createGateway } from './gateway.ts';
 import { startDashboard } from './dashboard.ts';
 import { accessConfig } from './access.ts';
 import { checkTarget, DeploymentError, parseRelease, type Mode } from './remote.ts';
+import { deploymentLimits } from './limits.ts';
+import { readBody } from './uploads.ts';
 import { GatewayMetrics } from './metrics.ts';
 import { appName, control, home, hostname, type Bundle } from './project.ts';
 import { recentLogs, start, stop, validateBundle } from './runtime.ts';
@@ -17,7 +19,7 @@ interface App {
   name: string;
   host: string;
   current: string;
-  previous: string | null;
+  previous?: string | null;
 }
 
 export interface Command {
@@ -26,17 +28,6 @@ export interface Command {
   name?: string;
   host?: string;
   bundle?: Bundle;
-}
-
-async function readCommand(req: IncomingMessage): Promise<Command> {
-  const chunks: Buffer[] = [];
-  let bytes = 0;
-  for await (const chunk of req) {
-    bytes += chunk.length;
-    if (bytes > 32 * 1024 * 1024) throw new Error('Deployment exceeds 32 MiB');
-    chunks.push(chunk);
-  }
-  return JSON.parse(Buffer.concat(chunks).toString());
 }
 
 async function checkSocket() {
@@ -56,6 +47,7 @@ async function checkSocket() {
 
 export async function serve(port: number, dashboardPort = 8788, fetchKeys?: FetchImplementation) {
   const access = accessConfig(process.env, fetchKeys);
+  const limits = deploymentLimits(process.env.MYFLARE_MAX_DEPLOY_MIB);
   const adminEmail = process.env.MYFLARE_ACCESS_EMAIL;
   const domain = process.env.MYFLARE_DOMAIN && hostname(process.env.MYFLARE_DOMAIN, 'MYFLARE_DOMAIN');
   process.umask(0o077);
@@ -69,9 +61,11 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
   if (access?.deployEmail) db.exec("INSERT OR IGNORE INTO gateway_policy VALUES ('access_required')");
   const protectedWrites = !!db.prepare("SELECT 1 FROM gateway_policy WHERE name = 'access_required'").get();
   const lookup = db.prepare('SELECT * FROM apps WHERE name = ?');
-  const all = db.prepare('SELECT * FROM apps ORDER BY name');
-  const save = db.prepare(`INSERT INTO apps VALUES (?, ?, ?, ?) ON CONFLICT(name) DO UPDATE SET
-    host=excluded.host, current=excluded.current, previous=excluded.previous`);
+  const current = db.prepare('SELECT name, host, current FROM apps WHERE name = ?');
+  const all = db.prepare('SELECT name, host, current FROM apps ORDER BY name');
+  // Keep the prior large release inside SQLite during updates.
+  const save = db.prepare(`INSERT INTO apps(name, host, current) VALUES (?, ?, ?) ON CONFLICT(name) DO UPDATE SET
+    host=excluded.host, current=excluded.current, previous=apps.current`);
   // Never load release bundles, source files or bindings for a dashboard refresh.
   const inventory = db.prepare('SELECT name, host, previous IS NOT NULL AS rollback FROM apps ORDER BY name');
   const inventoryForName = db.prepare('SELECT host FROM apps WHERE name = ?');
@@ -114,17 +108,19 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
     if (running) await stop(running.child);
   }
 
-  async function launch(app: App) {
-    const runtime = { ...await start(app.name, JSON.parse(app.current)), startedAt: Date.now() };
-    active.set(app.host, runtime);
+  async function launch(app: App, bundle?: Bundle) {
+    // The exit listener only needs routing keys, not the full release or its assets.
+    const { name, host } = app;
+    const runtime = { ...await start(name, bundle ?? JSON.parse(app.current)), startedAt: Date.now() };
+    active.set(host, runtime);
     runtime.child.once('exit', () => {
-      if (closing || active.get(app.host) !== runtime) return;
-      active.delete(app.host);
-      console.error(app.name + ' stopped unexpectedly. Retrying in 3 seconds.');
+      if (closing || active.get(host) !== runtime) return;
+      active.delete(host);
+      console.error(name + ' stopped unexpectedly. Retrying in 3 seconds.');
       setTimeout(() => {
         if (closing) return;
         enqueue(async () => {
-          const saved = lookup.get(app.name) as unknown as App | undefined;
+          const saved = current.get(name) as unknown as App | undefined;
           if (saved && !active.has(saved.host)) await launch(saved);
         }).catch(console.error);
       }, 3000).unref();
@@ -170,7 +166,7 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
     dashboard ??= await startDashboard(listenPort, snapshot, name => {
       if (!inventoryForName.get(name)) throw new Error('Unknown app');
       return recentLogs(name);
-    }, access, access?.deployEmail ? deployRemote : undefined);
+    }, access, access?.deployEmail ? deployRemote : undefined, limits);
     return dashboard.url;
   }
 
@@ -184,21 +180,22 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
     }
     if (command.action === 'dashboard') return openDashboard(command.port);
     if (command.action === 'list') {
-      return (all.all() as unknown as App[]).map(app =>
+      return (inventory.all() as unknown as Pick<App, 'name' | 'host'>[]).map(app =>
         [app.name, app.host, active.has(app.host) ? 'running' : 'stopped'].join('\t')
       ).join('\n') || 'No apps deployed.';
     }
     const name = appName(command.name);
-    const old = lookup.get(name) as unknown as App | undefined;
-    if (!old && command.action !== 'deploy') throw new Error('Unknown app: ' + name);
-    if (command.action === 'logs') return recentLogs(name);
-    if (command.action === 'delete') {
+    if (command.action === 'logs' || command.action === 'delete') {
+      const host = inventoryForName.get(name)?.host as string | undefined;
+      if (!host) throw new Error('Unknown app: ' + name);
+      if (command.action === 'logs') return recentLogs(name);
       db.prepare('DELETE FROM apps WHERE name = ?').run(name);
-      await halt(old!.host);
-      metrics.remove(old!.host);
+      await halt(host);
+      metrics.remove(host);
       return 'Removed ' + name + '. Data retained in ' + join(home, name);
     }
-
+    const old = (command.action === 'rollback' ? lookup : current).get(name) as unknown as App | undefined;
+    if (!old && command.action !== 'deploy') throw new Error('Unknown app: ' + name);
     let next: App;
     switch (command.action) {
       case 'deploy': {
@@ -212,12 +209,12 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
           throw new Error('Hostname already assigned: ' + host);
         }
         validateBundle(command.bundle);
-        next = { name, host, current: JSON.stringify(command.bundle), previous: old?.current ?? null };
+        next = { name, host, current: JSON.stringify(command.bundle) };
         break;
       }
       case 'rollback':
         if (!old?.previous) throw new Error('No previous version for ' + name);
-        next = { ...old, current: old.previous, previous: old.current };
+        next = { ...old, current: old.previous };
         break;
       case 'restart':
         next = old!;
@@ -227,8 +224,8 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
     }
     if (old) await halt(old.host);
     try {
-      await launch(next);
-      save.run(next.name, next.host, next.current, next.previous);
+      await launch(next, command.action === 'deploy' ? command.bundle : undefined);
+      if (command.action !== 'restart') save.run(next.name, next.host, next.current);
       if (old && old.host !== next.host) metrics.remove(old.host);
     } catch (error) {
       await halt(next.host);
@@ -241,12 +238,13 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
   const admin = createServer(async (req, res) => {
     try {
       if (req.method !== 'POST' || req.url !== '/' || closing) throw new Error('Unavailable');
-      const command = await readCommand(req);
+      const command: Command = JSON.parse((await readBody(req, limits.maxDeploymentBytes)).toString());
       if (closing) throw new Error('Shutting down');
       const assertions = req.headersDistinct['cf-access-jwt-assertion'];
       const assertion = assertions?.length === 1 ? assertions[0] : undefined;
       res.end(await enqueue(() => run(command, assertion)));
     } catch (error) {
+      if (!req.complete) res.shouldKeepAlive = false;
       res.writeHead(error instanceof DeploymentError ? error.status : 400).end((error as Error).message);
     }
   });
@@ -276,7 +274,7 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
     await once(admin, 'listening');
     chmodSync(control, 0o600);
     await enqueue(async () => {
-      for (const app of all.all() as unknown as App[]) {
+      for (const app of all.iterate() as unknown as Iterable<App>) {
         await launch(app).catch(error => console.error(app.name, error.message));
       }
     });

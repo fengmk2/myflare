@@ -421,3 +421,17 @@ test('deployment skill previews and hands off a release without overwriting anot
   await assert.rejects(run('inspect', file), /Only deployment packages/);
   assert.equal(await call('/'), 'v2');
 });
+
+test('local writes respect the gateway limit without changing the active release', async t => {
+  const { root, cli, call, host } = await fixture(t, undefined, { MYFLARE_MAX_DEPLOY_MIB: '1' });
+  await mkdir(join(root, 'public'));
+  await writeFile(join(root, 'wrangler.json'), JSON.stringify({
+    name: 'site', assets: { directory: './public' }, compatibility_date: '2026-01-01',
+  }));
+  const index = join(root, 'public', 'index.html');
+  await writeFile(index, 'before');
+  await cli('deploy', root, '--host', host);
+  await writeFile(index, 'x'.repeat(800 * 1024));
+  await assert.rejects(cli('deploy', root), /size limit/);
+  assert.equal(await call('/'), 'before');
+});

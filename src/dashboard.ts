@@ -6,8 +6,8 @@ import { readFileSync } from 'node:fs';
 import type { accessConfig } from './access.ts';
 import { appName } from './project.ts';
 import { DeploymentError } from './remote.ts';
-
-const maxDeploymentBytes = 32 * 1024 * 1024;
+import { Uploads } from './uploads.ts';
+import { deploymentLimits } from './limits.ts';
 
 const dashboardPage = readFileSync(new URL('./dashboard.html', import.meta.url), 'utf8');
 const policy = [
@@ -18,7 +18,10 @@ const policy = [
 export async function startDashboard(
   port: number, read: () => object, logs: (name: string) => string, access?: ReturnType<typeof accessConfig>,
   deploy?: (body: Buffer, mode: 'create' | 'update', email: string, assertion: string) => Promise<unknown>,
+  limits = deploymentLimits(),
 ) {
+  const uploads = new Uploads(limits);
+  let inFlight = 0;
   const token = randomBytes(32).toString('base64url');
   const bearer = Buffer.from('Bearer ' + token);
   const server = createServer(async (req, res) => {
@@ -71,27 +74,16 @@ export async function startDashboard(
       const modes = req.headersDistinct['x-myflare-deploy'];
       const mode = modes?.[0];
       if (modes?.length !== 1 || (mode !== 'create' && mode !== 'update')) return fail(400);
-      const types = req.headersDistinct['content-type'];
-      if (types?.length !== 1 || !/^application\/json(?:\s*;\s*charset=(?:utf-8|"utf-8"))?$/i.test(types[0]) ||
-          req.headersDistinct['content-encoding']) return fail(415);
-      if (Number(req.headers['content-length']) > maxDeploymentBytes) return fail(413);
-      const chunks: Buffer[] = [];
-      let bytes = 0;
+      if (inFlight >= 2) return fail(429);
+      inFlight++;
       try {
-        // Preserve the socket on early exit so the client receives the size error.
-        for await (const chunk of req.iterator({ destroyOnReturn: false })) {
-          bytes += chunk.length;
-          if (bytes > maxDeploymentBytes) return fail(413);
-          chunks.push(chunk);
-        }
-      } catch {
-        return fail(400);
-      }
-      if (!bytes || !req.complete) return fail(400);
-      try {
-        return res.end(JSON.stringify(await publish(Buffer.concat(chunks, bytes), mode, email, assertion)));
+        const input = await uploads.receive(req, mode, email);
+        const result = Buffer.isBuffer(input) ? await publish(input, mode, email, assertion) : input;
+        return res.end(JSON.stringify(result));
       } catch (error) {
         return error instanceof DeploymentError ? fail(error.status, error.message) : fail(500);
+      } finally {
+        inFlight--;
       }
     }
     if (req.url === '/') {
@@ -102,7 +94,7 @@ export async function startDashboard(
     if (req.url === '/api/apps') {
       try {
         const snapshot = read();
-        return res.end(JSON.stringify(publish ? { ...snapshot, deployEnabled: true } : snapshot));
+        return res.end(JSON.stringify(publish ? { ...snapshot, deployEnabled: true, ...limits } : snapshot));
       } catch {
         return fail(500);
       }
@@ -118,6 +110,7 @@ export async function startDashboard(
     }
   });
 
+  server.once('close', () => uploads.clear());
   server.listen(port, '127.0.0.1');
   await once(server, 'listening');
   const address = new URL('http://127.0.0.1:' + (server.address() as AddressInfo).port);

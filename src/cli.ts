@@ -4,6 +4,7 @@ import { request } from 'node:http';
 import { resolve } from 'node:path';
 import { parseArgs, promisify } from 'node:util';
 import { appName, bundle, control, hostname } from './project.ts';
+import { maxPackageBytes } from './limits.ts';
 import type { Command } from './server.ts';
 
 const usage = `Myflare — self-host Workers on your machine
@@ -40,12 +41,14 @@ async function accessToken(origin: string) {
 
 async function send(command: Command, { print = true, access }: { print?: boolean, access?: string } = {}) {
   const payload = JSON.stringify(command);
+  const size = Buffer.byteLength(payload);
+  if (size > maxPackageBytes) throw new Error('Encoded deployment exceeds 256 MiB.');
   const token = access === undefined ? undefined : await accessToken(access);
   const result = await new Promise<string>((accept, reject) => {
     const req = request({
       socketPath: control, method: 'POST', agent: false,
       headers: {
-        'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload),
+        'Content-Type': 'application/json', 'Content-Length': size,
         ...(token && { 'CF-Access-Jwt-Assertion': token }),
       },
     }, res => {

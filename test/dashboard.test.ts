@@ -1,13 +1,18 @@
 import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { request, type OutgoingHttpHeaders } from 'node:http';
+import { request, type OutgoingHttpHeader } from 'node:http';
 import { text } from 'node:stream/consumers';
 import { test, type TestContext } from 'node:test';
 import { startDashboard } from '../src/dashboard.ts';
 import { DeploymentError } from '../src/remote.ts';
 
+// Exercise duplicate fields even for headers normally sent only once.
+type Headers = Record<string, OutgoingHttpHeader | undefined>;
+
 async function fixture(
   t: TestContext, access?: Parameters<typeof startDashboard>[3], deploy?: Parameters<typeof startDashboard>[4],
+  limits?: Parameters<typeof startDashboard>[5],
 ) {
   const apps = [{ name: 'demo_1', host: 'demo.localhost' }];
   const reads: string[] = [];
@@ -18,7 +23,7 @@ async function fixture(
     reads.push(name);
     if (name !== apps[0].name) throw new Error('Private error in /home/worker.log');
     return 'first\nsecond';
-  }, access, deploy);
+  }, access, deploy, limits);
   t.after(() => { server.close(); });
   const address = server.address();
   assert.ok(address && typeof address === 'object');
@@ -30,7 +35,7 @@ async function fixture(
   const authorization = 'Bearer ' + token;
 
   // Preserve the raw path and Host header for traversal and rebinding tests.
-  async function call(path: string, headers: OutgoingHttpHeaders = {}, method = 'GET', data?: string | Buffer[]) {
+  async function call(path: string, headers: Headers = {}, method = 'GET', data?: string | Buffer | Buffer[]) {
     const req = request(origin, { method, path, headers, agent: false });
     const reply = once(req, 'response');
     if (Array.isArray(data)) {
@@ -145,6 +150,7 @@ const access = {
 };
 const signed = { host: access.host, 'cf-access-jwt-assertion': 'signed' };
 const upload = { ...signed, 'content-type': 'application/json', 'x-myflare-deploy': 'create' };
+const limits = { maxDeploymentBytes: 64, chunkBytes: 16 };
 
 test('only the pinned Access identity can discover and submit deployments', async t => {
   const submitted: unknown[] = [];
@@ -153,8 +159,10 @@ test('only the pinned Access identity can discover and submit deployments', asyn
     return { name: 'demo', status: 'running' };
   });
   const json = '{ "name":"demo", "body":"Hello 世界" }\n';
-  const getApps = async (headers: OutgoingHttpHeaders) => JSON.parse((await call('/api/apps', headers)).body);
-  assert.deepEqual(await getApps(signed), { apps, deployEnabled: true });
+  const getApps = async (headers: Headers) => JSON.parse((await call('/api/apps', headers)).body);
+  assert.deepEqual(await getApps(signed), {
+    apps, deployEnabled: true, maxDeploymentBytes: 256 * 1024 * 1024, chunkBytes: 16 * 1024 * 1024,
+  });
   assert.deepEqual(await getApps({ authorization }), { apps });
   assert.deepEqual(await getApps({ ...signed, 'cf-access-jwt-assertion': 'viewer' }), { apps });
   for (const headers of [
@@ -188,7 +196,7 @@ test('the deployment route requires both an explicit email and an enabled handle
   }
 });
 
-test('deployment accepts only an exact POST route, a single mode and unencoded JSON', async t => {
+test('deployment requires an exact POST route, a single mode and an unencoded body', async t => {
   let calls = 0;
   const { call } = await fixture(t, access, async () => { calls++; });
   for (const path of ['/api/deploy/', '/api/deploy?mode=create', '/api/%64eploy', '/api/apps', '/']) {
@@ -210,27 +218,119 @@ test('deployment accepts only an exact POST route, a single mode and unencoded J
   }
   assert.equal((await call('/api/deploy', signed, 'POST', '{}')).status, 400);
   assert.equal((await call('/api/deploy', upload, 'POST', '')).status, 400);
+  assert.equal((await call('/api/deploy', { ...upload, 'content-type': 'application/octet-stream' }, 'POST', '{}')).status, 400);
+  assert.equal((await call('/api/deploy', { ...upload, 'x-myflare-upload': randomUUID() }, 'POST', '{}')).status, 400);
   assert.equal(calls, 0);
 });
 
 test('deployment caps both declared and streamed bytes and limits error details', async t => {
   let calls = 0;
-  const { call } = await fixture(t, access, async body => {
+  const { apps, call } = await fixture(t, access, async body => {
     calls++;
+    if (body.length === limits.maxDeploymentBytes) return { accepted: true };
     if (body.toString() === 'invalid') throw new DeploymentError(400, 'Malformed release');
     throw new Error('Private app path and configuration');
-  });
-  const size = 32 * 1024 * 1024;
+  }, limits);
+  assert.deepEqual(JSON.parse((await call('/api/apps', signed)).body), { apps, deployEnabled: true, ...limits });
+  const size = limits.maxDeploymentBytes;
   assert.equal((await call('/api/deploy', { ...upload, 'content-length': size + 1 }, 'POST')).status, 413);
-  const chunks = Array<Buffer>(32).fill(Buffer.alloc(1024 * 1024));
-  chunks.push(Buffer.from('!'));
+  const chunks = [Buffer.alloc(size), Buffer.from('!')];
   assert.equal((await call('/api/deploy', upload, 'POST', chunks)).status, 413);
   assert.equal(calls, 0);
+  assert.equal((await call('/api/deploy', upload, 'POST', '{}'.padEnd(size))).status, 200);
   const invalid = await call('/api/deploy', upload, 'POST', 'invalid');
   assert.equal(invalid.status, 400);
   assert.deepEqual(JSON.parse(invalid.body), { error: 'Malformed release' });
   const failure = await call('/api/deploy', upload, 'POST', '{}');
   assert.equal(failure.status, 500);
   assert.deepEqual(JSON.parse(failure.body), { error: 'Internal Server Error' });
-  assert.equal(calls, 2);
+  assert.equal(calls, 3);
+});
+
+// Two equal slices with a UTF-8 character split across the boundary.
+const payload = Buffer.from('{"value":"12345世界🌐12345"}');
+const digest = createHash('sha256').update(payload).digest('hex');
+const wrongDigest = '0'.repeat(64);
+
+async function chunkFixture(t: TestContext) {
+  const submitted: unknown[] = [];
+  const { call } = await fixture(t, access, async (body, mode, email, assertion) => {
+    submitted.push({ body, mode, email, assertion });
+    return { name: 'demo', status: 'running' };
+  }, limits);
+  const headers = {
+    ...signed, 'content-type': 'application/octet-stream', 'x-myflare-deploy': 'update',
+    'x-myflare-upload': randomUUID(), 'x-myflare-sha256': digest,
+  };
+  function send(start: number, fields: Headers = headers, data?: Buffer | Buffer[]) {
+    const end = start + limits.chunkBytes;
+    return call('/api/deploy', {
+      'x-myflare-range': `bytes ${start}-${end - 1}/${payload.length}`, ...fields,
+    }, 'POST', data ?? payload.subarray(start, end));
+  }
+  return { submitted, headers, send };
+}
+
+test('each slice requires the pinned Access identity and only the complete bytes are published', async t => {
+  const { submitted, headers, send } = await chunkFixture(t);
+  const first = await send(0);
+  assert.equal(first.status, 200);
+  assert.deepEqual(JSON.parse(first.body), { received: 16, total: 32 });
+  const { 'cf-access-jwt-assertion': assertion, ...unsigned } = headers;
+  for (const fields of [unsigned, { ...unsigned, 'cf-access-jwt-assertion': 'viewer' }]) {
+    assert.equal((await send(16, fields)).status, 403);
+  }
+  assert.deepEqual(submitted, []);
+  const final = await send(16);
+  assert.equal(final.status, 200);
+  assert.deepEqual(JSON.parse(final.body), { name: 'demo', status: 'running' });
+  assert.deepEqual(submitted, [{ body: payload, mode: 'update', email: owner, assertion }]);
+});
+
+test('a pending upload rejects conflicting offsets, modes, totals and digests', async t => {
+  const { submitted, headers, send } = await chunkFixture(t);
+  assert.equal((await send(0)).status, 200);
+  assert.equal((await send(15)).status, 409);
+  for (const change of [
+    { 'x-myflare-deploy': 'create' }, { 'x-myflare-range': 'bytes 16-31/33' }, { 'x-myflare-sha256': wrongDigest },
+  ]) assert.equal((await send(16, { ...headers, ...change })).status, 409);
+  assert.deepEqual(submitted, []);
+});
+
+test('upload metadata, actual slice lengths and both size limits are checked before publishing', async t => {
+  const { submitted, headers, send } = await chunkFixture(t);
+  for (const change of [
+    { 'x-myflare-upload': 'invalid' }, { 'x-myflare-sha256': 'abc' },
+    { 'x-myflare-sha256': digest.toUpperCase() },
+    { 'x-myflare-range': 'bytes 0-15/15' }, { 'x-myflare-range': 'bytes 15-0/32' },
+    { 'x-myflare-range': ['bytes 0-15/32', 'bytes 0-15/32'] },
+  ]) assert.equal((await send(0, { ...headers, ...change })).status, 400);
+  assert.equal((await send(0, headers, payload.subarray(0, 15))).status, 400);
+  assert.equal((await send(0, { ...headers, 'x-myflare-range': 'bytes 0-15/65' })).status, 413);
+  assert.equal((await send(0, { ...headers, 'x-myflare-range': 'bytes 0-16/32' }, payload.subarray(0, 17))).status, 413);
+  assert.equal((await send(0, headers, [payload.subarray(0, 16), Buffer.from('!')])).status, 413);
+  assert.deepEqual(submitted, []);
+});
+
+test('a complete upload with a bad SHA-256 is discarded before publishing', async t => {
+  const { submitted, headers, send } = await chunkFixture(t);
+  const invalid = { ...headers, 'x-myflare-sha256': wrongDigest };
+  assert.equal((await send(0, invalid)).status, 200);
+  assert.equal((await send(16, invalid)).status, 400);
+  assert.equal((await send(16, invalid)).status, 409);
+  assert.deepEqual(submitted, []);
+});
+
+test('completing a pending upload frees a slot without affecting another upload', async t => {
+  const { submitted, headers, send } = await chunkFixture(t);
+  const second = { ...headers, 'x-myflare-upload': randomUUID() };
+  const third = { ...headers, 'x-myflare-upload': randomUUID() };
+  assert.equal((await send(0)).status, 200);
+  assert.equal((await send(0, second)).status, 200);
+  assert.equal((await send(0, third)).status, 429);
+  assert.deepEqual(submitted, []);
+  assert.equal((await send(16, second)).status, 200);
+  assert.equal((await send(0, third)).status, 200);
+  assert.equal((await send(16)).status, 200);
+  assert.equal(submitted.length, 2);
 });
