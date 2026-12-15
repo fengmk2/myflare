@@ -17,6 +17,7 @@ export type Check = {
   verify?: (reply: Reply, v: Values) => boolean;
   variants?: Values[];
   service?: 'local' | 'durable' | 'companion';
+  unconfigured?: boolean;
 };
 const name = { key: 'name', label: 'Name', initial: 'Luna', max: 64 };
 const message = { key: 'message', label: 'Message', initial: 'Hello, Myflare! 👋', max: 256 };
@@ -26,10 +27,21 @@ const sample = (data: any) => data?.source === 'static' && data.framework === 'V
   && data.platform === 'Myflare' && data.runtime === 'workerd';
 const methods = ['GET', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
 
+function companionOrigin(value?: string) {
+  if (!value || !URL.canParse(value)) return '';
+  const url = new URL(value);
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password
+    || url.pathname !== '/' || url.search || url.hash) return '';
+  return url.origin;
+}
+
+const nativeOrigin = companionOrigin(import.meta.env.VITE_MYFLARE_NATIVE_ORIGIN);
+
 function service(id: string, title: string, icon: IconNode, description: string, companionFile?: string): Check {
-  const origin = companionFile ? 'https://native-lab.render.vip' : '';
+  const origin = companionFile ? nativeOrigin : '';
   return {
     id: 'service-' + id, title, icon, description,
+    unconfigured: !!companionFile && !origin,
     service: companionFile ? 'companion' : ['durable-state', 'rooms', 'live', 'facets'].includes(id) ? 'durable' : 'local',
     file: companionFile ? '../native/' + companionFile : 'routes/api/services/[id].ts',
     request: get(origin + '/api/services/' + id),

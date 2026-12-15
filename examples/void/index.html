@@ -90,7 +90,7 @@
     <p>The tests exercise Void routes, middleware, streaming, WebSockets, static files and local services. Each service check calls a real endpoint and reads its result.</p>
     <h3>Local services</h3>
     <p>Durable Objects and experimental services run on one machine. State stays on that host, with no automatic failover. Some checks write demo data or increment shared counters.</p>
-    <p>Dynamic Workers and Python run on a separate native workerd deployment. Selecting either check or choosing <strong>Run all</strong> sends requests to <code>native-lab.render.vip</code>.</p>
+    <p>Dynamic Workers and Python use an optional native workerd deployment. If configured, selecting either check or choosing <strong>Run all</strong> sends requests to that deployment. Otherwise both checks are skipped.</p>
     <h3>Current limits</h3>
     <p>Browse the remaining gaps for details and available alternatives.</p>
     <button id="browse">Browse unsupported features</button>

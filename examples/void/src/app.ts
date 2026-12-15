@@ -19,6 +19,7 @@ const testPanel = $('#test-panel');
 const all = button('#all');
 const send = button('#send');
 const checks = groups.flatMap(g => g.items);
+const runnable = checks.filter(check => !check.unconfigured);
 const results = new Map<Check, Result>();
 const pending = new Map<Check, string>();
 const defaults = (check: Check) => Object.fromEntries((check.fields ?? []).map(f => [f.key, f.initial]));
@@ -81,24 +82,25 @@ function update() {
   let passed = 0, failed = 0;
   for (const check of checks) {
     const result = results.get(check);
-    const state = pending.has(check) ? 'busy' : !result ? 'idle' : result.ok ? 'pass' : 'fail';
+    const state = check.unconfigured ? 'skipped' : pending.has(check) ? 'busy' : !result ? 'idle' : result.ok ? 'pass' : 'fail';
     if (state === 'pass') passed++;
     if (state === 'fail') failed++;
     const link = button('[data-id="' + check.id + '"]');
     link.setAttribute('aria-current', String(check === current));
     if (link.dataset.state === state) continue;
     link.dataset.state = state;
-    const status = { busy: 'Running', idle: 'Ready', pass: 'Passed', fail: 'Failed' }[state];
+    const status = { skipped: 'Not configured', busy: 'Running', idle: 'Ready', pass: 'Passed', fail: 'Failed' }[state];
     link.setAttribute('aria-label', check.title + ' · ' + status);
     link.lastElementChild!.replaceChildren(icon({
-      busy: LoaderCircle, idle: CircleDashed, pass: CircleCheck, fail: CircleX,
+      skipped: CircleOff, busy: LoaderCircle, idle: CircleDashed, pass: CircleCheck, fail: CircleX,
     }[state], 15));
     picker.querySelector('option[value="' + check.id + '"]')!.textContent = check.title + ' · ' + status;
   }
-  $('#stats').textContent = passed + ' / ' + checks.length + ' passed' + (failed ? '  ·  ' + failed + ' failed' : '');
+  $('#stats').textContent = passed + ' / ' + runnable.length + ' passed' + (failed ? '  ·  ' + failed + ' failed' : '')
+    + (checks.length > runnable.length ? '  ·  ' + (checks.length - runnable.length) + ' skipped' : '');
   all.disabled = batch || !!pending.size;
   all.replaceChildren(icon(batch ? LoaderCircle : Play), batch ? 'Running…' : 'Run all');
-  send.disabled = !!testPanel.hidden || batch || pending.has(current);
+  send.disabled = !!current.unconfigured || !!testPanel.hidden || batch || pending.has(current);
   send.replaceChildren(icon(pending.has(current) ? LoaderCircle : Send), pending.has(current) ? 'Sending' : 'Send request');
   document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('#fields input, #fields select')
     .forEach(input => { input.disabled = send.disabled; });
@@ -195,7 +197,7 @@ function fields() {
 }
 
 async function test(check: Check, suite = false) {
-  if (pending.has(check)) return;
+  if (check.unconfigured || pending.has(check)) return;
   results.delete(check);
   pending.set(check, '');
   update();
@@ -255,11 +257,14 @@ function select() {
   $('#description').textContent = current.description;
   const note = $('#service-note');
   note.hidden = !current.service;
-  if (current.service === 'durable') {
+  $('form').hidden = $('.response').hidden = !!current.unconfigured;
+  if (current.unconfigured) {
+    note.replaceChildren(icon(CircleOff, 16), 'Native companion not configured. Set VITE_MYFLARE_NATIVE_ORIGIN to the companion origin and rebuild the app. This check is skipped.');
+  } else if (current.service === 'durable') {
     note.replaceChildren(icon(Boxes, 16), 'Durable Objects · This service runs on one host without automatic failover.');
   } else if (current.service) {
     note.replaceChildren(icon(FlaskConical, 16), current.service === 'companion'
-      ? 'Experimental · Runs separately on native-lab.render.vip using a native workerd configuration.'
+      ? 'Experimental · Runs on a separate native workerd deployment.'
       : 'Experimental · This service runs on one host without automatic failover.');
   }
   $<HTMLAnchorElement>('#source').href = 'https://github.com/fengmk2/myflare/blob/main/examples/void/' + current.file;

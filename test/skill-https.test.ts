@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -69,7 +69,7 @@ case "$*" in
   *) exit 1 ;;
 esac
 `, { mode: 0o700 });
-  const env = { ...process.env, PATH: root + ':' + process.env.PATH, CALL_LOG: join(root, 'args'),
+  const env = { ...process.env, HOME: root, PATH: root + ':' + process.env.PATH, CALL_LOG: join(root, 'args'),
     MYFLARE_ADMIN: undefined, MYFLARE_SSH: undefined, MYFLARE_CLIENT_DIR: process.cwd(),
     NODE_EXTRA_CA_CERTS: cert, NODE_TLS_REJECT_UNAUTHORIZED: undefined, NODE_USE_ENV_PROXY: undefined };
   async function run(...args: string[]) {
@@ -77,14 +77,18 @@ esac
     assert.doesNotMatch(stdout + stderr, /fake\.private\.jwt/);
     return JSON.parse(stdout);
   }
-  await assert.rejects(run('status'), /login --admin https:\/\/admin\.render\.vip/);
+  await assert.rejects(run('status'), /Set MYFLARE_ADMIN/);
+  await assert.rejects(run('login'), /Set MYFLARE_ADMIN/);
+  await mkdir(join(root, '.config/myflare'), { recursive: true });
+  await writeFile(join(root, '.config/myflare/admin'), target);
+  assert.deepEqual((await run('status')).apps, []);
   await assert.rejects(run('status', '--admin', 'http://invalid.example'), /HTTPS/);
   await assert.rejects(run('status', '--admin', 'https://user@example.com'), /HTTPS/);
   await assert.rejects(run('status', '--admin', target, '--local'), /one destination/);
   await assert.rejects(run('deploy', 'examples/native', '--admin', target), /config.capnp/);
   assert.deepEqual(await run('login', '--admin', target), { target, authenticated: true, deployEnabled: true });
   assert.deepEqual((await readFile(env.CALL_LOG, 'utf8')).trim().split('\n'), [
-    'access token --app=https://admin.render.vip', 'access login --quiet ' + target, 'access token --app=' + target,
+    'access token --app=' + target, 'access login --quiet ' + target, 'access token --app=' + target,
   ]);
   const file = join(root, 'counter.myflare');
   const plan = await run('pack', 'examples/counter', '--out', file, '--host', app.host);

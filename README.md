@@ -2,7 +2,7 @@
 
 Run Workers, Void apps and persistent services on your Mac or Linux server. Myflare sends HTTP and WebSocket traffic to a separate [workerd](https://workerd.dev/) process for each app, using the request hostname to choose the app.
 
-[Try the Void playground](https://void-demo.render.vip) · [Try the live counter](https://myflare.fengmk2.com) · [Read the example Worker](https://github.com/fengmk2/myflare/tree/main/examples/counter)
+[Void compatibility lab](examples/void) · [Example Worker](examples/counter)
 
 ## Install the CLI
 
@@ -24,18 +24,18 @@ Open [demo.localhost:8787](http://demo.localhost:8787). For a Void app, build fi
 
 ## Deploy from another computer with an agent
 
-Install the [myflare-deploy skill](skills/myflare-deploy) from `fengmk2/myflare` on the computer that builds the app. Copy the entire `skills/myflare-deploy` directory into your agent's skills folder or use its GitHub skill installer. Try this prompt for the render.vip gateway.
+Install the [myflare-deploy skill](skills/myflare-deploy) from `fengmk2/myflare` on the computer that builds the app. Copy the entire `skills/myflare-deploy` directory into your agent's skills folder or use its GitHub skill installer. Try this prompt after configuring your private destination.
 
-> Use $myflare-deploy to build this Void app, deploy it as weather on render.vip, and verify /api/health.
+> Use $myflare-deploy to build this Void app, deploy it as weather on my configured gateway, and verify /api/health.
 
 The skill sends a release over HTTPS through [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/cli-commands/). The build machine needs Node.js 24.11+, Git, npm and cloudflared on macOS, Linux or WSL. The gateway needs Myflare 0.6.0 or later with [HTTPS deployment enabled](#enable-https-deployment). SSH access is optional. To run the gateway from this repository, follow the [source installation steps](#run-the-counter-locally).
 
-The default destination is `https://admin.render.vip`. **For your own instance, set `MYFLARE_ADMIN` to your trusted admin origin before signing in.** Remove any older `MYFLARE_SSH` setting to use HTTPS. From your app's root, point `MF` at the installed helper.
+The skill has **no default server**. Supply your trusted HTTPS admin origin via `--admin`, `MYFLARE_ADMIN`, or a private one-line `~/.config/myflare/admin` file. Keep the value outside the project and remove any older `MYFLARE_SSH` setting. From your app's root, point `MF` at the installed helper.
 
 ```sh
 MF="$HOME/.codex/skills/myflare-deploy/scripts/myflare.mjs"
-# For another gateway, uncomment and edit the following line.
-# export MYFLARE_ADMIN=https://admin.example.com
+# Replace this example in your own shell.
+export MYFLARE_ADMIN=https://admin.example.com
 node "$MF" setup
 node "$MF" login
 node "$MF" status --name weather
@@ -44,7 +44,7 @@ node "$MF" plan . --void --name weather
 node "$MF" deploy . --void --name weather
 ```
 
-Complete the browser sign-in as the configured administrator. The helper reuses the cloudflared session until it expires. Check that the target is correct and `deployEnabled` is true. The helper bundles locally, submits the package, verifies the SHA-256 receipt and checks the resulting route. Check a public endpoint on the returned URL to verify the application. Omit `--void` for Wrangler. Add `--update` only to replace the intended existing app. The render.vip gateway assigns `https://weather.render.vip` to a new app named `weather`.
+Complete the browser sign-in as the configured administrator. The helper reuses the cloudflared session until it expires. Check that the target is correct and `deployEnabled` is true. The helper bundles locally, submits the package, verifies the SHA-256 receipt and checks the resulting route. Check a public endpoint on the returned URL to verify the application. Omit `--void` for Wrangler. Add `--update` only to replace the intended existing app. With `MYFLARE_DOMAIN=example.com`, a new app named `weather` receives `https://weather.example.com`.
 
 To publish from the browser, run `node "$MF" pack . --void --name weather --out ../weather.myflare`. Sign in at your admin hostname, choose **Deploy**, then review the package, target and any D1 migrations before submitting. Keep release files private. See the [skill instructions](skills/myflare-deploy/SKILL.md) for handoffs and private deployment options.
 

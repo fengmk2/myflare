@@ -1,10 +1,10 @@
 # Void on Myflare
 
-[Open the live compatibility lab](https://void-demo.render.vip) to try a Void app running on self-hosted workerd. Start with the dynamic greeting and switch between casual and formal tones.
+Run this compatibility lab locally to try a Void app on self-hosted workerd. Start with the dynamic greeting and switch between casual and formal tones.
 
 - **Tests** runs a check when you select it. Use **Send request** to try different inputs. **Run all** runs the executable checks with their defaults. The error check expects an HTTP 422 response.
 - **Local services** covers Durable Objects and experimental bindings on the same machine as the Void app. Some checks write sample data or increment counters.
-- **Native companion** calls a separate workerd deployment at `https://native-lab.render.vip`. These two checks also run as part of **Run all**, including when you open the lab locally.
+- **Native companion** covers Dynamic Workers and Python Workers. These checks stay visible but send no requests until you configure a separate workerd deployment. **Run all** skips unconfigured checks.
 - **Unsupported** lists features that the current Myflare importer cannot run. Choose one to read why and see available alternatives and documentation. These entries send no test requests. Copy the page URL to share a specific entry.
 
 ## Run locally
@@ -57,7 +57,13 @@ The [service route](routes/api/services/%5Bid%5D.ts) returns JSON with `ok: true
 | `rate-limit`, `cache` | Check a shared rate-limit key and read a response back from the local Cache API. |
 | `secrets` | Confirm the Worker can read its marker. The endpoint returns only the configuration status. |
 
-The [native companion](../native) serves `/api/services/worker-loader` and `/api/services/python` with its own Cap’n Proto configuration. Both require network access to the companion host.
+The [native companion](../native) serves `/api/services/worker-loader` and `/api/services/python` with its own Cap’n Proto configuration. To enable these checks, build the app with the HTTP or HTTPS origin of your own companion. Replace the example origin below and redeploy the app.
+
+```sh
+VITE_MYFLARE_NATIVE_ORIGIN=https://native.example.com npm run build
+```
+
+Vite includes this value in the browser bundle. Use a public origin without credentials, a path, a query string or a fragment. Selecting either check or choosing **Run all** sends requests to that origin.
 
 ## Scope
 

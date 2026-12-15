@@ -17,7 +17,7 @@ const usage = `Myflare Deploy • Node.js 24.11+ on macOS, Linux or WSL
   inspect FILE
   apply FILE --name APP --sha256 HASH [--update] [--admin HTTPS_ORIGIN | --ssh ALIAS | --local]
 
-HTTPS defaults to https://admin.render.vip. MYFLARE_ADMIN can set another trusted origin.
+Set --admin, MYFLARE_ADMIN or ~/.config/myflare/admin to a trusted HTTPS origin. No public default.
 MYFLARE_SSH can supply the alias. MYFLARE_SSH_CONFIG optionally selects a trusted SSH config.
 Only setup installs dependencies. plan, pack and inspect never contact the gateway.
 Only deploy and apply publish. --update requires an existing app and keeps its hostname.`;

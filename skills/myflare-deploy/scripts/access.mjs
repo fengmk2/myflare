@@ -1,6 +1,17 @@
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 
-export function adminOrigin(value = 'https://admin.render.vip') {
+export function adminOrigin(value) {
+  if (value === undefined) {
+    try {
+      value = readFileSync(join(homedir(), '.config', 'myflare', 'admin'), 'utf8').trim();
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw new Error('Cannot read the private Myflare admin configuration.');
+      throw new Error('Set MYFLARE_ADMIN or pass --admin with your trusted HTTPS admin origin.');
+    }
+  }
   // The deployment host must be operator-supplied. Never derive it from the project or release.
   if (typeof value === 'string' && /^https:\/\/[a-z0-9.-]+(?::\d+)?\/?$/i.test(value)) {
     try { return new URL(value).origin; } catch { /* Invalid host or port. */ }

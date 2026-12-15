@@ -143,6 +143,7 @@ h2 { font-size: 23px; font-weight: 680; line-height: 1.35; letter-spacing: -.65p
 #source:hover, #close:hover { color: var(--purple) }
 #description { font-size: 14px; color: var(--muted); margin: 13px 0 22px; line-height: 1.7 }
 #service-note {
+  overflow-wrap: anywhere;
   display: flex; align-items: flex-start; gap: 7px; color: #5942ae; font-size: 13px;
   margin: -9px 0 21px; line-height: 1.6;
 }
