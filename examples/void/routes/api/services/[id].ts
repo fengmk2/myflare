@@ -9,6 +9,8 @@ import { messages } from '@schema';
 import counter from '../../../durable-objects/counter';
 import report from '../../../workflows/report';
 
+declare const __NATIVE_ORIGIN__: string;
+
 declare module 'void' {
   interface CloudBindings {
     DEMO_LIMITER: RateLimit;
@@ -47,6 +49,20 @@ export const GET = defineHandler(async c => {
   c.header('Cache-Control', 'no-store');
   try {
     switch (c.req.param('id')) {
+      case 'worker-loader':
+      case 'python': {
+        const origin = __NATIVE_ORIGIN__;
+        if (!origin) return c.json({ ok: false, error: 'Native companion not configured.' }, 503);
+        const path = c.req.param('id') === 'python' ? '/api/services/python' : '/api/services/worker-loader';
+        const reply = await fetch(origin + path, { redirect: 'manual', signal: AbortSignal.timeout(15000) });
+        if (!reply.ok) break;
+        const data = await reply.json<{ ok: boolean, message?: string, isolate?: string,
+          runtime?: string, text?: string, sha256?: string }>();
+        if (data.ok !== true) break;
+        return path.endsWith('/python')
+          ? { ok: true, runtime: data.runtime, text: data.text, sha256: data.sha256 }
+          : { ok: true, message: data.message, isolate: data.isolate };
+      }
       case 'd1': {
         const row = await db.select().from(messages).where(eq(messages.id, 1)).get();
         if (row?.message === 'Hello from D1') return { ok: true, message: row.message };

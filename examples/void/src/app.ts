@@ -259,7 +259,7 @@ function select() {
   note.hidden = !current.service;
   $('form').hidden = $('.response').hidden = !!current.unconfigured;
   if (current.unconfigured) {
-    note.replaceChildren(icon(CircleOff, 16), 'Native companion not configured. Set VITE_MYFLARE_NATIVE_ORIGIN to the companion origin and rebuild the app. This check is skipped.');
+    note.replaceChildren(icon(CircleOff, 16), 'Native companion not configured. Set MYFLARE_NATIVE_ORIGIN to the companion origin and rebuild the app. This check is skipped.');
   } else if (current.service === 'durable') {
     note.replaceChildren(icon(Boxes, 16), 'Durable Objects · This service runs on one host without automatic failover.');
   } else if (current.service) {

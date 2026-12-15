@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const revision = '195341169e380848426e1bd3974be810561385ce';
+const revision = 'a76314d042a3b8d9bcbabe2c6dc29f0df1c5b190';
 const checkout = resolve(process.env.MYFLARE_CLIENT_DIR ||
   join(process.env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'myflare-deploy', revision));
 

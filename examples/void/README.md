@@ -57,13 +57,13 @@ The [service route](routes/api/services/%5Bid%5D.ts) returns JSON with `ok: true
 | `rate-limit`, `cache` | Check a shared rate-limit key and read a response back from the local Cache API. |
 | `secrets` | Confirm the Worker can read its marker. The endpoint returns only the configuration status. |
 
-The [native companion](../native) serves `/api/services/worker-loader` and `/api/services/python` with its own Cap’n Proto configuration. To enable these checks, build the app with the HTTP or HTTPS origin of your own companion. Replace the example origin below and redeploy the app.
+The [native companion](../native) serves `/api/services/worker-loader` and `/api/services/python` with its own Cap’n Proto configuration. To enable these checks, build the app with the HTTPS origin of your own companion. Replace the example origin below and redeploy the app.
 
 ```sh
-VITE_MYFLARE_NATIVE_ORIGIN=https://native.example.com npm run build
+MYFLARE_NATIVE_ORIGIN=https://native.example.com npm run build
 ```
 
-Vite includes this value in the browser bundle. Use a public origin without credentials, a path, a query string or a fragment. Selecting either check or choosing **Run all** sends requests to that origin.
+Vite includes the origin in the server build only. The browser receives only an availability flag and requests the two checks through same-origin routes. Keep the deployment package private. Use a trusted HTTPS origin without credentials, a path, a query string or a fragment.
 
 ## Scope
 
