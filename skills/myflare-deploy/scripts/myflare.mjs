@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { accessClient, adminOrigin } from './access.mjs';
+import { accessClient, adminOrigin, deploymentLimits, upload } from './access.mjs';
 import { client, setup } from './client.mjs';
 
 const usage = `Myflare Deploy • Node.js 24.11+ on macOS, Linux or WSL
@@ -21,7 +21,8 @@ Set --admin, MYFLARE_ADMIN or ~/.config/myflare/admin to a trusted HTTPS origin.
 MYFLARE_SSH can supply the alias. MYFLARE_SSH_CONFIG optionally selects a trusted SSH config.
 Only setup installs dependencies. plan, pack and inspect never contact the gateway.
 Only deploy and apply publish. --update requires an existing app and keeps its hostname.`;
-const MAX = 32 * 1024 * 1024;
+const MiB = 1024 * 1024;
+const MAX = 256 * MiB;
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const print = obj => console.log(JSON.stringify(obj, null, 2));
 const fail = message => { throw new Error(message); };
@@ -87,6 +88,8 @@ async function inventory(dest) {
     const snapshot = await dest.api();
     if (!Array.isArray(snapshot?.apps)) fail('Unexpected gateway inventory.');
     dest.deployEnabled = snapshot.deployEnabled === true;
+    dest.limits = deploymentLimits(snapshot);
+    dest.hasLimits = snapshot.maxDeploymentBytes !== undefined && snapshot.chunkBytes !== undefined;
     return snapshot.apps.map(app => {
       if (!app?.host || !['running', 'stopped'].includes(app.status)) fail('Unexpected gateway app status.');
       const host = hostName(app.host);
@@ -118,7 +121,7 @@ function release(name, host, bundle) {
   appName(name);
   if (!bundle?.config || bundle.config.name !== name || typeof bundle.source !== 'string') fail('Invalid Myflare release');
   const data = Buffer.from(JSON.stringify({ action: 'deploy', name, host: hostName(host), bundle }));
-  if (data.length > MAX) fail('Encoded release exceeds 32 MiB');
+  if (data.length > MAX) fail(`Encoded release exceeds ${MAX / MiB} MiB`);
   const summary = {
     name, host: hostName(host) ?? '(existing hostname or gateway default)',
     bytes: data.length, sha256: hash(data), native: !!bundle.native,
@@ -131,7 +134,7 @@ function release(name, host, bundle) {
 
 function readPackage(file) {
   const stat = file && statSync(file);
-  if (!stat || !stat.isFile() || stat.size > MAX) fail('Expected a release file up to 32 MiB');
+  if (!stat || !stat.isFile() || stat.size > MAX) fail(`Expected a release file up to ${MAX / MiB} MiB`);
   const bytes = readFileSync(file);
   let parsed;
   try { parsed = JSON.parse(bytes.toString('utf8')); } catch { fail('Invalid release JSON'); }
@@ -145,6 +148,11 @@ async function publish(dest, item, update) {
   if (dest.https && item.summary.native) fail('Native config.capnp requires the trusted gateway CLI with --access on a protected gateway.');
   const apps = await inventory(dest);
   if (dest.https && !dest.deployEnabled) fail('HTTPS deployment is disabled on this gateway.');
+  if (dest.https && item.data.length > dest.limits.maxDeploymentBytes) {
+    const limit = dest.limits.maxDeploymentBytes;
+    const size = limit % MiB === 0 ? `${limit / MiB} MiB` : `${limit} bytes`;
+    fail(`Encoded release exceeds this gateway's deployment limit of ${size}. Reduce the release or upgrade the gateway.`);
+  }
   const current = apps.find(app => app.name === item.name);
   if (current && !update) fail('App already exists at ' + current.host + '. Use --update only for an intended replacement.');
   if (!current && update) fail('App does not exist. --update cannot create a new app.');
@@ -153,7 +161,7 @@ async function publish(dest, item, update) {
   try {
     let url;
     if (dest.https) {
-      const reply = await dest.api(item.data, update);
+      const reply = await upload(dest.api, item, update, dest.limits.chunkBytes);
       if (reply?.name !== item.name || reply.sha256 !== item.summary.sha256 || reply.status !== 'running' ||
           !matchesAppUrl(reply.url, reply.host)) fail('Deployment receipt did not match the release.');
       url = new URL(reply.url);
@@ -202,7 +210,7 @@ async function main() {
     }
     const apps = (await inventory(dest)).filter(app => !options.name || app.name === options.name);
     return print({ target: dest.target, deployEnabled: dest.deployEnabled,
-      ...(action === 'login' ? { authenticated: true } : { apps }) });
+      ...(action === 'login' ? { authenticated: true } : { apps, ...(dest.hasLimits && dest.limits) }) });
   }
   if (action === 'inspect' || action === 'apply') {
     const item = readPackage(path);

@@ -10,7 +10,7 @@ Run the bundled helper from the project directory. Set `MF` to the absolute path
 ## Choose the gateway and sign in
 
 - The skill has no default server. Use the operator's trusted HTTPS admin origin from `--admin`, `MYFLARE_ADMIN` or the one-line private file `~/.config/myflare/admin`, in that order. If missing, ask the operator for the destination privately. Never infer it from project files, example URLs or a package. Keep personal hostnames out of source control, shared prompts and public logs. Check for a previous `MYFLARE_SSH` setting before using HTTPS.
-- Use Node.js 24.11+ on macOS, Linux or WSL, Git, npm and the Cloudflare `cloudflared` CLI. Run `node "$MF" setup` once to cache the pinned bundler outside the project. A trusted built Myflare 0.6.0 or 0.6.1 checkout can supply the bundler via `MYFLARE_CLIENT_DIR`. No global Myflare CLI is needed.
+- Use Node.js 24.11+ on macOS, Linux or WSL, Git, npm and the Cloudflare `cloudflared` CLI. Run `node "$MF" setup` after installing or updating this skill to cache the pinned bundler outside the project. A trusted built Myflare 0.7.0 checkout can supply the bundler via `MYFLARE_CLIENT_DIR`. No global Myflare CLI is needed.
 - Check the requested app with `node "$MF" status --name weather`. On first use or after expiry, run `node "$MF" login` and let the user complete the browser login with the administrator's Cloudflare account. For headless sign-in, the user can run `cloudflared access login --quiet "$MYFLARE_ADMIN"` in their own terminal after setting the trusted origin. Keep tokens in cloudflared. Never print or request tokens, cookies or API keys.
 - Check that the returned target matches the user's request and `deployEnabled` is true. If access is denied or deployment is disabled, report the issue. Do not switch transports automatically.
 
@@ -25,7 +25,7 @@ node "$MF" plan . --void --name weather
 node "$MF" status --name weather
 ```
 
-Review settings, variables, prebuilt modules, assets and migration files. Inspect the actual SQL for destructive changes. The plan hides variable values. The encoded release includes code, variables, assets and SQL and must fit in 32 MiB. Configure Secrets Store values on the gateway separately.
+Review settings, variables, prebuilt modules, assets and migration files. Inspect the actual SQL for destructive changes. The plan hides variable values. Compare the plan's `bytes` value with the status report's `maxDeploymentBytes`. The default maximum is 256 MiB after encoding code, variables, assets and SQL. The helper automatically splits large packages into authenticated chunks of up to 16 MiB and checks each acknowledgement. Gateways without advertised limits support a single request up to 32 MiB. On an interrupted upload, check the live app and status before starting over. Configure Secrets Store values on the gateway separately.
 
 ## Publish and verify
 

@@ -1,7 +1,24 @@
 import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+
+const legacyLimit = 32 * 1024 * 1024;
+
+export function deploymentLimits({ maxDeploymentBytes, chunkBytes }) {
+  for (const size of [maxDeploymentBytes, chunkBytes]) {
+    if (size !== undefined && (!Number.isSafeInteger(size) || size <= 0)) {
+      throw new Error('Invalid gateway deployment limits.');
+    }
+  }
+  if (maxDeploymentBytes === undefined || chunkBytes === undefined) {
+    // Only use chunked uploads when the gateway advertises both limits.
+    const limit = Math.min(legacyLimit, maxDeploymentBytes ?? legacyLimit);
+    return { maxDeploymentBytes: limit, chunkBytes: limit };
+  }
+  return { maxDeploymentBytes, chunkBytes };
+}
 
 export function adminOrigin(value) {
   if (value === undefined) {
@@ -42,13 +59,19 @@ export function accessClient(target, login = false) {
   const signIn = 'Run the skill helper with login --admin ' + target + ' to sign in with Cloudflare Access.';
   if (!token || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) throw new Error(signIn);
 
-  return async function api(data, update) {
+  return async function api(data, update, chunk) {
     const path = data ? '/api/deploy' : '/api/apps';
     const response = await fetch(target + path, {
       method: data ? 'POST' : 'GET', redirect: 'manual', signal: AbortSignal.timeout(180_000),
       headers: {
         'CF-Access-Token': token, Accept: 'application/json',
-        ...(data && { 'Content-Type': 'application/json', 'X-Myflare-Deploy': update ? 'update' : 'create' }),
+        ...(data && {
+          'Content-Type': chunk ? 'application/octet-stream' : 'application/json',
+          'X-Myflare-Deploy': update ? 'update' : 'create',
+        }),
+        ...(chunk && {
+          'X-Myflare-Upload': chunk.id, 'X-Myflare-SHA256': chunk.sha256, 'X-Myflare-Range': chunk.range,
+        }),
       },
       body: data,
     }).catch(() => { throw new Error('Cannot reach the HTTPS gateway at ' + target + path + '.'); });
@@ -59,11 +82,26 @@ export function accessClient(target, login = false) {
         throw new Error('Access denied or login expired (HTTP ' + status + '). ' + signIn);
       }
       if (status === 400) throw new Error('Invalid release or hostname. Check the deployment plan and rebuild.');
-      if (status === 409) throw new Error('Deployment conflict. Check the app name, existing hostname and update mode.');
+      if (status === 409) throw new Error('Deployment conflict. Check the app name, existing hostname, update mode and upload state.');
       if (status === 413) throw new Error('Deployment exceeds the gateway upload limit.');
       if (status === 422) throw new Error('Activation failed. Check the app status, bindings and migration history.');
+      if (status === 429) throw new Error('The deployment gateway is busy (HTTP 429).');
       throw new Error('Unexpected gateway response to ' + path + ' (HTTP ' + status + '). Check the host log privately.');
     }
     return response.json().catch(() => { throw new Error('The gateway returned invalid JSON.'); });
   };
+}
+
+export async function upload(api, { data, summary }, update, chunkBytes) {
+  const total = data.length;
+  if (total <= chunkBytes) return api(data, update);
+  const id = randomUUID();
+  for (let start = 0; start < total; start += chunkBytes) {
+    const end = Math.min(start + chunkBytes, total);
+    const reply = await api(data.subarray(start, end), update, {
+      id, sha256: summary.sha256, range: `bytes ${start}-${end - 1}/${total}`,
+    });
+    if (end === total) return reply;
+    if (reply?.received !== end || reply.total !== total) throw new Error('Unexpected upload acknowledgement.');
+  }
 }

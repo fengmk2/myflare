@@ -28,7 +28,7 @@ Install the [myflare-deploy skill](skills/myflare-deploy) from `fengmk2/myflare`
 
 > Use $myflare-deploy to build this Void app, deploy it as weather on my configured gateway, and verify /api/health.
 
-The skill sends a release over HTTPS through [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/cli-commands/). The build machine needs Node.js 24.11+, Git, npm and cloudflared on macOS, Linux or WSL. The gateway needs Myflare 0.6.1 or later with [HTTPS deployment enabled](#enable-https-deployment). SSH access is optional. To run the gateway from this repository, follow the [source installation steps](#run-the-counter-locally).
+The skill sends a release over HTTPS through [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/cli-commands/). The build machine needs Node.js 24.11+, Git, npm and cloudflared on macOS, Linux or WSL. For large packages, use Myflare 0.7.0 or later with [HTTPS deployment enabled](#enable-https-deployment). SSH access is optional. To run the gateway from this repository, follow the [source installation steps](#run-the-counter-locally).
 
 The skill has **no default server**. Supply your trusted HTTPS admin origin via `--admin`, `MYFLARE_ADMIN`, or a private one-line `~/.config/myflare/admin` file. Keep the value outside the project and remove any older `MYFLARE_SSH` setting. From your app's root, point `MF` at the installed helper.
 
@@ -170,7 +170,7 @@ curl -H 'Host: void.localhost' http://127.0.0.1:8787/api/hello
 
 Open [void.localhost:8787](http://void.localhost:8787). The page loads JS and CSS from the build and calls the Worker for `/api/hello`. With the CLI on your PATH, run `myflare deploy . --void --host void.localhost` from any built Void app. The flag selects the build even when the project also contains a root Wrangler config. Use `--name` to override the app name. Rebuild before each deploy.
 
-The importer maps one Worker, local service bindings, scheduled and queue triggers, exported Durable Object and Workflow classes, text and JSON variables, and static assets. It snapshots code, SQL and assets together. The encoded deployment must fit in 32 MiB. Unsupported bindings fail before activation. Myflare does not provision Cloudflare accounts or implement the Void Platform API.
+The importer maps one Worker, local service bindings, scheduled and queue triggers, exported Durable Object and Workflow classes, text and JSON variables, and static assets. It snapshots code, SQL and assets together. The default [package limit](#deployment-size-and-chunked-uploads) is 256 MiB after encoding. Unsupported bindings fail before activation. Myflare does not provision Cloudflare accounts or implement the Void Platform API.
 
 Standard Void apps need no extra file. The [lab](examples/void/README.md) adds [myflare.jsonc](examples/void/myflare.jsonc) for local declarations beyond the generated build. Object fields merge and arrays append. An optional `entrypoint` module can re-export the original `myflare:worker` and add other classes. The [native example](examples/native) hosts the two checks that require Cap’n Proto.
 
@@ -228,12 +228,29 @@ The administrator can deploy to **any app on this gateway**. Access enforces the
 
 | Request | Behavior |
 | --- | --- |
-| `GET /api/apps` | Lists apps, current routes and the default domain. Only a caller with deployment access sees `deployEnabled: true`. |
-| `POST /api/deploy` | Send the original `.myflare` bytes as `application/json` with `X-Myflare-Deploy: create` or `X-Myflare-Deploy: update`. The encoded limit is 32 MiB. |
+| `GET /api/apps` | Lists apps, current routes and the default domain. Only an authorized publisher sees `deployEnabled: true`, `maxDeploymentBytes` and `chunkBytes`. |
+| `POST /api/deploy` | Send a single JSON package or sequential binary chunks. Set `X-Myflare-Deploy: create` or `X-Myflare-Deploy: update` on every request. |
 
-A successful POST returns HTTP 200 with `name`, `host`, `url`, `status` and the uploaded bytes' `sha256`. The gateway checks app and hostname conflicts before activation. Creating an existing app, updating a missing app or moving an existing hostname returns 409. A package over the size limit returns 413. Activation failures return 422. Check app status and the public route before retrying a request with an uncertain outcome. Committed database migrations survive a code rollback.
+A successful deployment returns HTTP 200 with `name`, `host`, `url`, `status` and the uploaded bytes' `sha256`. The gateway checks app and hostname conflicts before activation. Creating an existing app, updating a missing app or moving an existing hostname returns 409. A package over the size limit returns 413. Activation failures return 422. Check app status and the public route before retrying a request with an uncertain outcome. Committed database migrations survive a code rollback.
 
 HTTPS accepts bundled Workers, Void builds and static sites. Native `config.capnp` apps can access host resources and require the trusted host CLI.
+
+### Deployment size and chunked uploads
+
+The default limit is **256 MiB (268,435,456 bytes)** per encoded deployment. This includes code, JSON metadata, migrations and Base64 data. Binary assets alone can occupy just under 192 MiB before encoding, with less room when the app includes other files. Check the exact size with `node "$MF" plan . --void` and the gateway limits with `node "$MF" status`. For a smaller cap, set `MYFLARE_MAX_DEPLOY_MIB` to a whole number from 1 to 256 on the gateway and restart it. The same limit applies to local commands.
+
+Update the whole skill folder and rerun `node "$MF" setup` to install the matching bundler. The skill and dashboard send one `application/json` request for packages up to 16 MiB. Larger packages use sequential chunks so each request stays below typical [Cloudflare upload limits](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/4xx-client-error/error-413/). A gateway without advertised limits uses the legacy 32 MiB single-request flow. The gateway and clients still need memory for the complete package.
+
+For a custom client, upload the original bytes in order without splitting or re-encoding JSON text. Use the `chunkBytes` advertised by the gateway as the maximum size per part. Every chunk needs its own valid Cloudflare Access authentication and the same deployment mode.
+
+| Header | Value |
+| --- | --- |
+| `Content-Type` | `application/octet-stream` |
+| `X-Myflare-Upload` | One random UUID v4 per upload |
+| `X-Myflare-SHA256` | Lowercase hex SHA-256 of the complete package |
+| `X-Myflare-Range` | `bytes START-END/TOTAL` with zero-based, inclusive byte offsets |
+
+Each intermediate HTTP 200 confirms the cumulative `received` byte count and `total`. The gateway verifies the complete digest before activating anything. Only the final response contains a deployment receipt. Up to two unfinished uploads can be held in memory. Inactive uploads expire after five minutes and are lost on restart. A conflicting range returns 409 and a busy gateway returns 429. If a connection fails, check the current app before starting a new upload with a fresh UUID.
 
 ### Local writes on a protected gateway
 

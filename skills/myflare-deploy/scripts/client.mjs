@@ -5,14 +5,14 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const revision = 'a76314d042a3b8d9bcbabe2c6dc29f0df1c5b190';
+const revision = '0d743c3b1f9d5ef4e927f97bede313209acf385e';
 const checkout = resolve(process.env.MYFLARE_CLIENT_DIR ||
   join(process.env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'myflare-deploy', revision));
 
 function verify(dir) {
   const meta = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
-  if (meta.name !== 'myflare' || !['0.6.0', '0.6.1', '0.7.0'].includes(meta.version) || !existsSync(join(dir, 'dist/project.js'))) {
-    throw new Error('Expected a built Myflare 0.6.0, 0.6.1 or 0.7.0 client in ' + dir);
+  if (meta.name !== 'myflare' || meta.version !== '0.7.0' || !existsSync(join(dir, 'dist/project.js'))) {
+    throw new Error('Expected a built Myflare 0.7.0 client in ' + dir);
   }
   return meta.version;
 }

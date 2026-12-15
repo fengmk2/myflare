@@ -6,12 +6,22 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { text } from 'node:stream/consumers';
+import { buffer } from 'node:stream/consumers';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
+import { deploymentLimits } from '../skills/myflare-deploy/scripts/access.mjs';
 
 const exec = promisify(execFile);
 const helper = 'skills/myflare-deploy/scripts/myflare.mjs';
+
+test('the skill uses a single 32 MiB upload for legacy gateways and validates new limits', () => {
+  const limit = 32 * 1024 * 1024;
+  assert.deepEqual(deploymentLimits({}), { maxDeploymentBytes: limit, chunkBytes: limit });
+  assert.deepEqual(deploymentLimits({ maxDeploymentBytes: 64 }), { maxDeploymentBytes: 64, chunkBytes: 64 });
+  for (const chunkBytes of [0, -1, 1.1, '32', null]) {
+    assert.throws(() => deploymentLimits({ maxDeploymentBytes: 100, chunkBytes }), /Invalid gateway/);
+  }
+});
 
 test('the skill signs in, sends a release once over HTTPS and checks the receipt', { timeout: 60_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'myflare-access-'));
@@ -31,24 +41,41 @@ basicConstraints = critical, CA:TRUE
   await exec('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
     '-keyout', key, '-out', cert, '-config', join(root, 'test.cnf')]);
 
-  const calls: { path: string, method: string, token?: string, mode?: string, type?: string, body: string }[] = [];
+  const calls: { path: string, method: string, token?: string, mode?: string, type?: string, body: Buffer,
+    chunk?: { id: string, sha256: string, range: string } }[] = [];
   const app = { name: 'counter', host: 'demo.example.com', url: 'https://demo.example.com', status: 'running' };
   let deployed = false;
   let scenario = 'ok';
+  let limits: { maxDeploymentBytes?: number, chunkBytes?: number } = {};
   const server = createServer({ cert: await readFile(cert), key: await readFile(key) }, async (req, res) => {
-    const body = await text(req);
+    const body = await buffer(req);
+    const id = req.headers['x-myflare-upload'] as string;
+    const range = req.headers['x-myflare-range'] as string;
+    const digest = req.headers['x-myflare-sha256'] as string;
     calls.push({ method: req.method!, path: req.url!, body, token: req.headers['cf-access-token'] as string,
+      ...((id || range || digest) && { chunk: { id, range, sha256: digest } }),
       mode: req.headers['x-myflare-deploy'] as string, type: req.headers['content-type'] });
     res.setHeader('Content-Type', 'application/json');
     if (req.url === '/api/apps') {
       if (scenario === 'expired') return res.writeHead(403).end('never-print-this');
-      return res.end(JSON.stringify({ deployEnabled: scenario !== 'disabled', apps: deployed ? [app] : [] }));
+      return res.end(JSON.stringify({ ...limits, deployEnabled: scenario !== 'disabled', apps: deployed ? [app] : [] }));
     }
     if (req.url === '/api/deploy') {
       if (scenario === 'redirect') return res.writeHead(307, { Location: '/other' }).end('never-print-this');
       if (scenario === 'disconnect') return res.destroy();
+      let release = body;
+      if (id) {
+        const chunks = calls.filter(call => call.chunk?.id === id);
+        release = Buffer.concat(chunks.map(call => call.body));
+        const total = Number(range?.split('/')[1]);
+        if (chunks.length === 2 && /^4\d\d$/.test(scenario)) return res.writeHead(+scenario).end('never-print-this');
+        if (release.length < total) return res.end(JSON.stringify({
+          received: scenario === 'wrong offset' ? 0 : release.length,
+          total: scenario === 'wrong total' ? 0 : total,
+        }));
+      }
       deployed = true;
-      const sha256 = scenario === 'mismatch' ? 'wrong' : createHash('sha256').update(body).digest('hex');
+      const sha256 = scenario === 'mismatch' ? 'wrong' : createHash('sha256').update(release).digest('hex');
       return res.end(JSON.stringify({ ...app, sha256 }));
     }
     res.writeHead(404).end();
@@ -81,7 +108,7 @@ esac
   await assert.rejects(run('login'), /Set MYFLARE_ADMIN/);
   await mkdir(join(root, '.config/myflare'), { recursive: true });
   await writeFile(join(root, '.config/myflare/admin'), target);
-  assert.deepEqual((await run('status')).apps, []);
+  assert.deepEqual(await run('status'), { target, deployEnabled: true, apps: [] });
   await assert.rejects(run('status', '--admin', 'http://invalid.example'), /HTTPS/);
   await assert.rejects(run('status', '--admin', 'https://user@example.com'), /HTTPS/);
   await assert.rejects(run('status', '--admin', target, '--local'), /one destination/);
@@ -92,15 +119,19 @@ esac
   ]);
   const file = join(root, 'counter.myflare');
   const plan = await run('pack', 'examples/counter', '--out', file, '--host', app.host);
-  const release = await readFile(file, 'utf8');
-  const apply = () => run('apply', file, '--admin', target, '--name', app.name, '--sha256', plan.sha256);
+  const release = await readFile(file);
+  const apply = (update = false) => run('apply', file, '--admin', target, '--name', app.name, '--sha256', plan.sha256,
+    ...(update ? ['--update'] : []));
   const post = () => calls.filter(call => call.method === 'POST');
   scenario = 'expired';
   await assert.rejects(apply(), /Access denied/);
   scenario = 'disabled';
   await assert.rejects(apply(), /disabled/);
-  assert.equal(post().length, 0);
   scenario = 'ok';
+  limits = { maxDeploymentBytes: release.length - 1, chunkBytes: 1024 };
+  await assert.rejects(apply(), new RegExp('deployment limit of ' + (release.length - 1) + ' bytes'));
+  assert.equal(post().length, 0);
+  limits = {};
   const receipt = await apply();
   assert.equal(receipt.sha256, plan.sha256);
   assert.equal(receipt.url, app.url);
@@ -109,6 +140,47 @@ esac
   assert.deepEqual(calls.slice(-3).map(c => c.path), ['/api/apps', '/api/deploy', '/api/apps']);
   await assert.rejects(apply(), /already exists/);
   assert.equal(post().length, 1);
+
+  limits = { maxDeploymentBytes: release.length, chunkBytes: release.length };
+  await apply(true);
+  assert.deepEqual(post().slice(1), [{ ...post()[0], mode: 'update' }]);
+
+  const size = Math.ceil(release.length / 3);
+  limits.chunkBytes = size;
+  deployed = false;
+  assert.deepEqual(await run('status'), { target, deployEnabled: true, apps: [], ...limits });
+  for (const mode of ['create', 'update']) {
+    const before = post().length;
+    assert.equal((await apply(mode === 'update')).sha256, plan.sha256);
+    const chunks = post().slice(before);
+    assert.equal(chunks.length, 3);
+    const id = chunks[0].chunk!.id;
+    assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    assert.notEqual(id, post()[before - 1].chunk?.id);
+    for (const [i, chunk] of chunks.entries()) {
+      const start = i * size;
+      const end = Math.min(start + size, release.length);
+      assert.deepEqual(chunk, { method: 'POST', path: '/api/deploy', token: 'fake.private.jwt', mode,
+        type: 'application/octet-stream', body: release.subarray(start, end),
+        chunk: { id, sha256: plan.sha256, range: `bytes ${start}-${end - 1}/${release.length}` } });
+    }
+  }
+  for (const [mode, message, count] of [
+    ['wrong offset', /acknowledgement/, 1], ['wrong total', /acknowledgement/, 1],
+    ['409', /conflict/, 2], ['413', /upload limit/, 2], ['422', /Activation failed/, 2], ['429', /busy/, 2],
+    ['redirect', /Access denied/, 1], ['mismatch', /receipt/, 3],
+  ] as const) {
+    scenario = mode;
+    const before = post().length;
+    await assert.rejects(apply(true), (error: Error) => {
+      assert.match(error.message, message);
+      assert.doesNotMatch(error.message, /fake\.private\.jwt|never-print-this/);
+      return true;
+    });
+    assert.equal(post().length, before + count);
+  }
+  limits = {};
+  scenario = 'ok';
   const update = () => run('deploy', 'examples/counter', '--update', '--admin', target);
   await update();
   assert.equal(post().at(-1)?.mode, 'update');
