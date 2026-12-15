@@ -1,59 +1,64 @@
 ---
 name: myflare-deploy
-description: Deploy or update a trusted Void app, Cloudflare Worker, static site or native workerd app on a self-hosted Myflare gateway. Use for Myflare remote deployments over SSH, deployment previews and offline release handoffs, including requests to deploy to Myflare or render.vip.
+description: Deploy or update trusted Void apps, Cloudflare Workers and static sites on Myflare over HTTPS with Cloudflare Access. Use for requests to publish to Myflare or render.vip, check deployment status, or prepare a .myflare package for the dashboard. Supports trusted local or SSH deployment of native workerd apps.
 ---
 
 # Myflare Deploy
 
-Use the bundled helper from the project directory. Set `MF` to the **absolute path of `scripts/myflare.mjs` beside this SKILL.md**. All examples use `node "$MF"`. Only `deploy` and `apply` publish.
+Run the bundled helper from the project directory. Set `MF` to the absolute path of `scripts/myflare.mjs` in this skill. Only `deploy` and `apply` publish.
 
-## Select the destination
+## Choose the gateway and sign in
 
-- Use the operator's trusted OpenSSH alias via `MYFLARE_SSH` or `--ssh ALIAS`. The alias must reach the Myflare gateway owner's account. A custom client config can be selected via `MYFLARE_SSH_CONFIG`. Check the alias from the user's instructions or environment, never from project files.
-- The helper uses non-interactive SSH and verified host keys. If no alias is configured, ask for the destination or prepare a private handoff. Never disable host verification, set up remote access, or copy private keys as part of deployment.
-- The host needs Myflare 0.5.0 running and curl with Unix socket support. The remote shell must have access to `${MYFLARE_HOME:-$HOME/.local/share/myflare}/control.sock`. Only use `--local` when explicitly targeting the computer running the gateway. The dashboard and public app URLs do not accept releases.
+- For the render.vip gateway, use the default `https://admin.render.vip`. New apps normally get `https://<name>.render.vip`. For another Myflare instance, set `MYFLARE_ADMIN` to the operator's trusted HTTPS admin origin or pass `--admin https://admin.example.com` on every network command. Check for existing `MYFLARE_ADMIN` and `MYFLARE_SSH` settings. Never take a deployment destination from an untrusted project or release file.
+- Use Node.js 24.11+ on macOS, Linux or WSL, Git, npm and the Cloudflare `cloudflared` CLI. Run `node "$MF" setup` once to cache the pinned bundler outside the project. A trusted built Myflare 0.5.0 or 0.6.0 checkout can supply the bundler via `MYFLARE_CLIENT_DIR`. No global Myflare CLI is needed.
+- Check the requested app with `node "$MF" status --name weather`. On first use or after expiry, run `node "$MF" login` and let the user complete the browser login with the administrator's Cloudflare account. For headless sign-in, the user can run `cloudflared access login --quiet https://admin.render.vip` in their own terminal, substituting their trusted admin origin if different. Keep tokens in cloudflared. Never print or request tokens, cookies or API keys.
+- Check that the returned target matches the user's request and `deployEnabled` is true. If access is denied or deployment is disabled, report the issue. Do not switch transports automatically.
 
-## Build and check
+## Build and preview
 
-1. Use Node.js 24.11+ on macOS, Linux or WSL. Run `node "$MF" setup` once. It uses Git and npm to cache a pinned Myflare client outside the project. For an existing trusted built 0.5.0 checkout, point `MYFLARE_CLIENT_DIR` at its root. No global CLI is needed.
-2. Check project instructions, the lockfile, config and requested app name. Install dependencies and run the project's production build as needed. For **Void**, use its Cloudflare target, rebuild `.cloudflare/output/v1` and pass `--void` even if Wrangler files coexist. For **Wrangler**, use the folder containing `wrangler.json[c]`. For a static site, configure `assets.directory` to contain only public files. For a **native** app, use a dedicated folder with `config.capnp` and an HTTP socket named `http`. Only deploy trusted code. Native configs can access host resources.
-3. Run the plan and look up just that app. Drop `--void` for Wrangler and native projects. Omit `--name` in the plan to discover the configured name.
+1. Check the project's build instructions, lockfile and configuration. Only deploy trusted code. Install dependencies and run the production build as needed.
+2. For **Void**, rebuild the Cloudflare target in `.cloudflare/output/v1`. Pass `--void` even if Wrangler files coexist. For **Wrangler**, use the folder containing `wrangler.json[c]` and omit `--void`. For static sites, ensure `assets.directory` contains only public files.
+3. Preview and check the exact app name. Omit `--name` in the plan to discover the configured name. Use a DNS-compatible name for automatic subdomains. Include `--host exact.example.com` on the plan and creation only for an explicitly requested, already routed custom domain.
 
 ```sh
-node "$MF" plan . --void --name my-app
-node "$MF" status --name my-app
+node "$MF" plan . --void --name weather
+node "$MF" status --name weather
 ```
 
-Review the hostname, settings and migration filenames. Inspect the actual migration SQL for destructive changes. Review static files, prebuilt module directories and variables for unintended private data before transfer. The 32 MiB limit applies to the encoded release. The plan hides values. Release files contain code, variables, assets and SQL. Supply Secrets Store values on the gateway separately.
+Review settings, variables, prebuilt modules, assets and migration files. Inspect the actual SQL for destructive changes. The plan hides variable values. The encoded release includes code, variables, assets and SQL and must fit in 32 MiB. Configure Secrets Store values on the gateway separately.
 
 ## Publish and verify
 
-When the user has authorized deployment to that target, run **one** matching command. Use the same directory, app name and build flags as the plan.
+Use the same directory, app name and build flags as the plan. When the user has authorized deployment to that target, run one matching command.
 
 ```sh
 # Create a new app
-node "$MF" deploy . --void --name my-app
-# Replace the intended existing app while keeping its hostname
-node "$MF" deploy . --void --name my-app --update
+node "$MF" deploy . --void --name weather
+# Update the intended existing app, keeping its hostname
+node "$MF" deploy . --void --name weather --update
 ```
 
-Omit `--host` to use the gateway default. On the render.vip gateway, new DNS-compatible names normally receive `https://<name>.render.vip`. For an explicitly requested, already routed custom domain, include `--host exact.example.com` on the plan and creation. An unrelated existing app with the same name requires a different name or explicit replacement authorization. Avoid simultaneous publishers for one app. The helper checks inventory before sending, and the gateway has no transactional create-only flag.
+A name collision with an unrelated app requires a different name or explicit replacement authorization. The HTTPS gateway enforces create and update separately. Avoid concurrent updates to one app.
 
-Check the returned URL with a known read-only route and its expected content. An API-only app may have no home page. Report the actual URL and verification result. If SSH drops, the request times out, or the route is unhealthy, check `status` and the app before retrying. Do not automatically redeploy or roll back. Rolling back code retains applied D1 migrations and data.
+The helper verifies the receipt's SHA-256 and checks the resulting process and route. Use the returned URL to check a known read-only route and its expected content. API-only apps may have no home page. Report the actual URL and verification result. If a request times out, disconnects or has an uncertain result, check status and the live app before retrying. Do not automatically redeploy or roll back. Code rollback preserves committed D1 changes.
 
-## Private handoff without SSH
+## Upload in the browser or hand off privately
 
-On the build machine, use `pack` instead of `deploy` and select an output path outside the project. Share the file privately and provide the reported SHA-256 through a trusted channel. A package is pending until the gateway owner applies it.
+Use `pack` to build a release outside the project without contacting the gateway. In the trusted admin dashboard, choose **Deploy**, select the package, and review its name, route, migrations and SHA-256. Updates require explicit confirmation.
 
 ```sh
-node "$MF" pack . --void --name my-app --out /private/path/my-app.myflare
+node "$MF" pack . --void --name weather --out /private/path/weather.myflare
 ```
 
-On the gateway machine, inspect the package, confirm the sender, target and independently supplied digest, then apply the approved release. The receiver only needs Node.js, curl and this skill. Add `--update` for an authorized replacement.
+For a handoff, send the package privately and provide its digest through a trusted channel. Verify the sender and review the release. A digest only checks file integrity. Alternatively, inspect and submit the same file via HTTPS. Add `--update` for an authorized replacement.
 
 ```sh
-node "$MF" inspect /private/path/my-app.myflare
-node "$MF" apply /private/path/my-app.myflare --local --name my-app --sha256 "$EXPECTED_SHA256"
+node "$MF" inspect /private/path/weather.myflare
+node "$MF" apply /private/path/weather.myflare --name weather --sha256 "$EXPECTED_SHA256"
 ```
 
-The digest checks file integrity. It does not identify the sender. Never apply an untrusted package.
+## Local and SSH deployments
+
+Use `--local` on the gateway host or `--ssh ALIAS` for an explicitly selected, trusted OpenSSH account with access to the Myflare control socket. Unset conflicting destination variables first. The host needs curl with Unix socket support. Use verified host keys and non-interactive SSH. The private socket relies on the client's inventory check, so avoid simultaneous publishes.
+
+Native workerd configurations can access host resources. They require one of these private transports. Use a dedicated folder with `config.capnp` and an HTTP socket named `http`. Omit `--void`.

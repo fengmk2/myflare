@@ -4,17 +4,20 @@ import { createHash } from 'node:crypto';
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { accessClient, adminOrigin } from './access.mjs';
 import { client, setup } from './client.mjs';
 
 const usage = `Myflare Deploy • Node.js 24.11+ on macOS, Linux or WSL
   setup
-  status [--name APP] (--ssh ALIAS | --local)
+  login [--admin HTTPS_ORIGIN]
+  status [--name APP] [--admin HTTPS_ORIGIN | --ssh ALIAS | --local]
   plan [DIR] [--void] [--name APP] [--host HOST]
-  deploy [DIR] [--void] [--name APP] [--host HOST] [--update] (--ssh ALIAS | --local)
+  deploy [DIR] [--void] [--name APP] [--host HOST] [--update] [--admin HTTPS_ORIGIN | --ssh ALIAS | --local]
   pack [DIR] [--void] [--name APP] [--host HOST] --out FILE
   inspect FILE
-  apply FILE --name APP --sha256 HASH [--update] (--ssh ALIAS | --local)
+  apply FILE --name APP --sha256 HASH [--update] [--admin HTTPS_ORIGIN | --ssh ALIAS | --local]
 
+HTTPS defaults to https://admin.render.vip. MYFLARE_ADMIN can set another trusted origin.
 MYFLARE_SSH can supply the alias. MYFLARE_SSH_CONFIG optionally selects a trusted SSH config.
 Only setup installs dependencies. plan, pack and inspect never contact the gateway.
 Only deploy and apply publish. --update requires an existing app and keeps its hostname.`;
@@ -38,7 +41,11 @@ function hostName(host) {
 const remote = "curl -q --silent --show-error --noproxy '*' --max-time 180 --unix-socket \"${MYFLARE_HOME:-$HOME/.local/share/myflare}/control.sock\" --header 'Content-Type: application/json' --data-binary @- --write-out '\\n%{http_code}' http://localhost/";
 function transport(options) {
   const alias = options.ssh ?? process.env.MYFLARE_SSH;
-  if (options.local && (options.ssh !== undefined || alias)) fail('Choose one destination. Unset MYFLARE_SSH before --local.');
+  const admin = options.admin ?? process.env.MYFLARE_ADMIN;
+  if ([options.local, alias !== undefined, admin !== undefined].filter(Boolean).length > 1) {
+    fail('Choose one destination. Check --admin, --local, --ssh, MYFLARE_ADMIN and MYFLARE_SSH.');
+  }
+  if (!options.local && alias === undefined) return { target: adminOrigin(admin), https: true };
   if (options.local) return { target: 'local', bin: '/bin/sh', args: ['-c', remote] };
   if (!alias || !/^(?:[a-zA-Z0-9_][\w.-]*@)?[a-zA-Z0-9][\w.-]*$/.test(alias)) {
     fail('Specify an authorized SSH alias using --ssh or MYFLARE_SSH. No automatic local fallback.');
@@ -73,7 +80,19 @@ function send(dest, input) {
   return match[1];
 }
 
-function inventory(dest) {
+async function inventory(dest) {
+  if (dest.https) {
+    dest.api ??= accessClient(dest.target);
+    const snapshot = await dest.api();
+    if (!Array.isArray(snapshot?.apps)) fail('Unexpected gateway inventory.');
+    dest.deployEnabled = snapshot.deployEnabled === true;
+    return snapshot.apps.map(app => {
+      if (!app?.host || !['running', 'stopped'].includes(app.status)) fail('Unexpected gateway app status.');
+      const host = hostName(app.host);
+      if (!matchesAppUrl(app.url, host)) fail('Unexpected gateway app URL.');
+      return { name: appName(app.name), host, state: app.status };
+    });
+  }
   const body = send(dest, '{"action":"list"}');
   if (body === 'No apps deployed.') return [];
   return body.split('\n').map(line => {
@@ -81,6 +100,17 @@ function inventory(dest) {
     if (!host || extra !== undefined || !['running', 'stopped'].includes(state)) fail('Unexpected list response');
     return { name: appName(name), host: hostName(host), state };
   });
+}
+
+// Admin API traffic always uses HTTPS. A gateway may also manage a local-only Worker.
+function matchesAppUrl(url, host) {
+  if (!host) return false;
+  const name = hostName(host);
+  if (name === 'localhost' || name.endsWith('.localhost') || name === '127.0.0.1') {
+    const parsed = new URL(url);
+    return parsed.protocol === 'http:' && parsed.hostname === name && parsed.origin === url;
+  }
+  return url === 'https://' + name;
 }
 
 function release(name, host, bundle) {
@@ -110,19 +140,29 @@ function readPackage(file) {
   return item;
 }
 
-function publish(dest, item, update) {
-  const apps = inventory(dest);
+async function publish(dest, item, update) {
+  if (dest.https && item.summary.native) fail('Native config.capnp requires a trusted local or SSH deployment.');
+  const apps = await inventory(dest);
+  if (dest.https && !dest.deployEnabled) fail('HTTPS deployment is disabled on this gateway.');
   const current = apps.find(app => app.name === item.name);
   if (current && !update) fail('App already exists at ' + current.host + '. Use --update only for an intended replacement.');
   if (!current && update) fail('App does not exist. --update cannot create a new app.');
   if (current && item.host && current.host !== item.host) fail('Refusing to change an existing hostname.');
   if (item.host && apps.some(app => app.name !== item.name && app.host === item.host)) fail('Hostname belongs to another app.');
   try {
-    const reply = send(dest, item.data);
-    const prefix = item.name + ' is running on ';
-    if (!reply.startsWith(prefix)) fail('Unknown deployment response.');
-    const url = new URL(reply.slice(prefix.length));
-    const after = inventory(dest).find(app => app.name === item.name);
+    let url;
+    if (dest.https) {
+      const reply = await dest.api(item.data, update);
+      if (reply?.name !== item.name || reply.sha256 !== item.summary.sha256 || reply.status !== 'running' ||
+          !matchesAppUrl(reply.url, reply.host)) fail('Deployment receipt did not match the release.');
+      url = new URL(reply.url);
+    } else {
+      const reply = send(dest, item.data);
+      const prefix = item.name + ' is running on ';
+      if (!reply.startsWith(prefix)) fail('Unknown deployment response.');
+      url = new URL(reply.slice(prefix.length));
+    }
+    const after = (await inventory(dest)).find(app => app.name === item.name);
     if (!after || after.state !== 'running' || after.host !== url.hostname ||
         (current && current.host !== after.host) || (item.host && item.host !== after.host)) {
       fail('The resulting route or process differs from the plan.');
@@ -137,26 +177,31 @@ async function main() {
   const { positionals: [action, path, ...rest], values: options } = parseArgs({
     allowPositionals: true,
     options: {
-      name: { type: 'string' }, host: { type: 'string' }, ssh: { type: 'string' },
+      name: { type: 'string' }, host: { type: 'string' }, ssh: { type: 'string' }, admin: { type: 'string' },
       void: { type: 'boolean' }, update: { type: 'boolean' }, local: { type: 'boolean' },
       out: { type: 'string' }, sha256: { type: 'string' }, help: { type: 'boolean', short: 'h' },
     },
   });
   if (options.help || !action) return console.log(usage);
   const modes = {
-    setup: [], status: ['name', 'ssh', 'local'], inspect: [],
+    setup: [], login: ['admin'], status: ['name', 'admin', 'ssh', 'local'], inspect: [],
     plan: ['name', 'host', 'void'], pack: ['name', 'host', 'void', 'out'],
-    deploy: ['name', 'host', 'void', 'ssh', 'local', 'update'],
-    apply: ['name', 'sha256', 'ssh', 'local', 'update'],
+    deploy: ['name', 'host', 'void', 'admin', 'ssh', 'local', 'update'],
+    apply: ['name', 'sha256', 'admin', 'ssh', 'local', 'update'],
   };
-  if (!Object.hasOwn(modes, action) || rest.length || (['setup', 'status'].includes(action) && path) ||
+  if (!Object.hasOwn(modes, action) || rest.length || (['setup', 'status', 'login'].includes(action) && path) ||
       Object.keys(options).some(key => !modes[action].includes(key))) fail(usage);
   if (options.name !== undefined) appName(options.name);
   if (action === 'setup') return print(setup());
-  if (action === 'status') {
+  if (action === 'status' || action === 'login') {
     const dest = transport(options);
-    const apps = inventory(dest).filter(app => !options.name || app.name === options.name);
-    return print({ target: dest.target, apps });
+    if (action === 'login') {
+      if (!dest.https) fail('Login uses HTTPS. Unset MYFLARE_SSH before signing in.');
+      dest.api = accessClient(dest.target, true);
+    }
+    const apps = (await inventory(dest)).filter(app => !options.name || app.name === options.name);
+    return print({ target: dest.target, deployEnabled: dest.deployEnabled,
+      ...(action === 'login' ? { authenticated: true } : { apps }) });
   }
   if (action === 'inspect' || action === 'apply') {
     const item = readPackage(path);
@@ -173,7 +218,7 @@ async function main() {
     writeFileSync(options.out, item.data, { flag: 'wx', mode: 0o600 });
     return print({ file: resolve(options.out), ...item.summary });
   }
-  publish(transport(options), item, options.update);
+  return publish(transport(options), item, options.update);
 }
 
 main().catch(error => {

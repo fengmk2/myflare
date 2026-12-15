@@ -24,26 +24,29 @@ Open [demo.localhost:8787](http://demo.localhost:8787). For a Void app, build fi
 
 ## Deploy from another computer with an agent
 
-Install the [myflare-deploy skill](skills/myflare-deploy) on the computer that builds the app. In an agent that supports GitHub skills, ask it to install `skills/myflare-deploy` from `fengmk2/myflare`. You can also copy that directory into your agent's skills folder.
+Install the [myflare-deploy skill](skills/myflare-deploy) from `fengmk2/myflare` on the computer that builds the app. Copy the entire `skills/myflare-deploy` directory into your agent's skills folder or use its GitHub skill installer. Try this prompt for the render.vip gateway.
 
-For direct deployment, use a trusted SSH alias for the account running the gateway. The helper needs Node.js 24.11+, OpenSSH, Git and npm on macOS, Linux or WSL. The gateway host needs curl with Unix socket support and Myflare 0.5.0. The dashboard remains read-only. No public deployment endpoint is needed.
+> Use $myflare-deploy to build this Void app, deploy it as weather on render.vip, and verify /api/health.
 
-> Use $myflare-deploy to build this Void app, deploy it as weather on my SSH alias myflare-home, and verify /api/health.
+The skill sends a release over HTTPS through [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/cli-commands/). The build machine needs Node.js 24.11+, Git, npm and cloudflared on macOS, Linux or WSL. The gateway needs Myflare 0.6.0 or later with [HTTPS deployment enabled](#enable-https-deployment). SSH access is optional. To run the gateway from this repository, follow the [source installation steps](#run-the-counter-locally).
 
-The agent can also run these commands from a Void project after its production build. Set `MF` to the installed helper's path.
+The default destination is `https://admin.render.vip`. **For your own instance, set `MYFLARE_ADMIN` to your trusted admin origin before signing in.** Remove any older `MYFLARE_SSH` setting to use HTTPS. From your app's root, point `MF` at the installed helper.
 
 ```sh
 MF="$HOME/.codex/skills/myflare-deploy/scripts/myflare.mjs"
-export MYFLARE_SSH=myflare-home
+# For another gateway, uncomment and edit the following line.
+# export MYFLARE_ADMIN=https://admin.example.com
 node "$MF" setup
-node "$MF" plan . --void --name weather
+node "$MF" login
 node "$MF" status --name weather
+npm run build
+node "$MF" plan . --void --name weather
 node "$MF" deploy . --void --name weather
 ```
 
-The helper bundles locally using a pinned client, streams the release over SSH to the private gateway socket and verifies the assigned route. For a Wrangler project, omit `--void`. Add `--update` only to replace an existing app. If SSH is unavailable, use the skill's [private handoff](skills/myflare-deploy/SKILL.md#private-handoff-without-ssh) to move a release to the gateway machine for local approval and installation.
+Complete the browser sign-in as the configured administrator. The helper reuses the cloudflared session until it expires. Check that the target is correct and `deployEnabled` is true. The helper bundles locally, submits the package, verifies the SHA-256 receipt and checks the resulting route. Check a public endpoint on the returned URL to verify the application. Omit `--void` for Wrangler. Add `--update` only to replace the intended existing app. The render.vip gateway assigns `https://weather.render.vip` to a new app named `weather`.
 
-The SSH account and deployment socket grant administrative access. Give access only to trusted operators. The helper's safeguards guide the agent and do not provide access control for an untrusted user.
+To publish from the browser, run `node "$MF" pack . --void --name weather --out ../weather.myflare`. Sign in at your admin hostname, choose **Deploy**, then review the package, target and any D1 migrations before submitting. Keep release files private. See the [skill instructions](skills/myflare-deploy/SKILL.md) for handoffs and private deployment options.
 
 ## Run the counter locally
 
@@ -181,7 +184,7 @@ myflare dashboard
 
 The dashboard binds to `127.0.0.1:8788` on demand. Use `--port` to choose another free port on first launch. Use `--no-open` to print a private link on a headless machine. Treat that link as a password. The local browser stores its access token for the tab session, and the gateway generates a new token after a restart. For remote use over SSH, forward port 8788 to the same port locally.
 
-The dashboard refreshes every five seconds while visible. Filter by name, domain or status, then select an application to see its process ID, uptime, most recent request, rollback availability and last 50 log lines (up to 64 KiB). Logs can contain private application output. The dashboard cannot deploy, restart, roll back or delete apps.
+The dashboard refreshes every five seconds while visible. Filter by name, domain or status, then select an application to see its process ID, uptime, most recent request, rollback availability and last 50 log lines (up to 64 KiB). Logs can contain private application output. Local dashboard sessions are read-only. Restart, rollback and deletion remain private gateway commands.
 
 - **Running** means the workerd process has started and is listening. It does not guarantee that public DNS, the tunnel or every route is healthy.
 - **Requests** count completed HTTP responses and successful WebSocket upgrades. The chart groups them by minute over the last 5, 15 or 30 minutes. Server errors count 5xx responses. Latency measures time to response headers, and WebSockets counts open connections.
@@ -212,6 +215,26 @@ Myflare [verifies the signed Access token](https://developers.cloudflare.com/clo
 
 The dashboard is for the whole gateway. Local deployments use a Unix socket and do not record a Cloudflare user. Access controls who can see **all** applications and their logs. It cannot infer who originally deployed each application.
 
+### Enable HTTPS deployment
+
+Remote deployment is off by default. Configure [Cloudflare Access](#sign-in-with-cloudflare-access) first. Set `MYFLARE_REMOTE_DEPLOY=1` in the gateway environment, keep `MYFLARE_ACCESS_EMAIL` set to one trusted administrator and restart the gateway. Configure `MYFLARE_DOMAIN` and [wildcard routing](#wildcard-routing) to assign public hostnames automatically. For example, add the following before `myflare serve` in the configuration above.
+
+```sh
+export MYFLARE_REMOTE_DEPLOY=1
+export MYFLARE_DOMAIN=example.com
+```
+
+The administrator can deploy to **any app on this gateway**. Access enforces the Cloudflare account membership policy. Myflare verifies the signed application token and requires the configured user email on each request. Browser uploads use the same-origin Access session. The skill obtains an application token from cloudflared and sends it in `CF-Access-Token` over HTTPS. Local dashboard links and service tokens cannot authorize deployments.
+
+| Request | Behavior |
+| --- | --- |
+| `GET /api/apps` | Lists apps, current routes and the default domain. Only a caller with deployment access sees `deployEnabled: true`. |
+| `POST /api/deploy` | Send the original `.myflare` bytes as `application/json` with `X-Myflare-Deploy: create` or `X-Myflare-Deploy: update`. The encoded limit is 32 MiB. |
+
+A successful POST returns HTTP 200 with `name`, `host`, `url`, `status` and the uploaded bytes' `sha256`. The gateway checks app and hostname conflicts before activation. Creating an existing app, updating a missing app or moving an existing hostname returns 409. A package over the size limit returns 413. Activation failures return 422. Check app status and the public route before retrying a request with an uncertain outcome. Committed database migrations survive a code rollback.
+
+HTTPS accepts bundled Workers, Void builds and static sites. Native `config.capnp` apps require trusted local or SSH deployment because they can access host resources. Set `MYFLARE_REMOTE_DEPLOY=0` and restart to restore read-only remote access.
+
 ## Manage releases
 
 Run each command from the repository root while the gateway is running.
@@ -224,7 +247,7 @@ Run each command from the repository root while the gateway is running.
 | `node dist/cli.js rollback counter` | Swap the current and previous code releases. State and database schemas stay at their current version. |
 | `node dist/cli.js delete counter` | Stop the app and remove its route. Stored app data remains on disk. |
 
-Myflare keeps its SQLite registry, app data and private administration socket in `~/.local/share/myflare`. Set `MYFLARE_HOME` to the same absolute path in both terminals to choose another directory. HTTP requests only reach Workers. The CLI communicates with the gateway over the local Unix socket.
+Myflare keeps its SQLite registry, app data and private administration socket in `~/.local/share/myflare`. Set `MYFLARE_HOME` to the same absolute path in both terminals to choose another directory. The public app listener only routes to Workers. The CLI uses the local Unix socket. The Access-protected dashboard uses a separate listener.
 
 ## Publish through Cloudflare Tunnel
 

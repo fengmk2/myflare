@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { createGateway } from './gateway.ts';
 import { startDashboard } from './dashboard.ts';
 import { accessConfig } from './access.ts';
+import { checkTarget, DeploymentError, parseRelease, type Mode } from './remote.ts';
 import { GatewayMetrics } from './metrics.ts';
 import { appName, control, home, hostname, type Bundle } from './project.ts';
 import { recentLogs, start, stop, validateBundle } from './runtime.ts';
@@ -67,7 +68,8 @@ export async function serve(port: number) {
     host=excluded.host, current=excluded.current, previous=excluded.previous`);
   // Never load release bundles, source files or bindings for a dashboard refresh.
   const inventory = db.prepare('SELECT name, host, previous IS NOT NULL AS rollback FROM apps ORDER BY name');
-  const exists = db.prepare('SELECT 1 FROM apps WHERE name = ?');
+  const inventoryForName = db.prepare('SELECT host FROM apps WHERE name = ?');
+  const owner = db.prepare('SELECT name FROM apps WHERE host = ? AND name <> ?');
   const active = new Map<string, Awaited<ReturnType<typeof start>> & { startedAt: number }>();
   const metrics = new GatewayMetrics();
   const startedAt = Date.now();
@@ -89,7 +91,7 @@ export async function serve(port: number) {
         startedAt: runtime?.startedAt ?? null, ...metrics.snapshot(host),
       };
     });
-    return { apps, startedAt, now: Date.now(), port };
+    return { apps, startedAt, now: Date.now(), port, domain };
   }
 
   // Serialize control requests and crash recovery so two processes never own the same SQLite state.
@@ -123,6 +125,35 @@ export async function serve(port: number) {
     });
   }
 
+  async function deployRemote(body: Buffer, mode: Mode, email: string) {
+    if (!access?.deployEmail || email !== access.deployEmail) throw new DeploymentError(403, 'Forbidden');
+    const { name, host, bundle, sha256 } = parseRelease(body);
+    if (closing) throw new DeploymentError(503, 'Gateway is shutting down.');
+    return enqueue(async () => {
+      const current = inventoryForName.get(name)?.host as string | undefined;
+      checkTarget(mode, host, current);
+      const target = host ?? current ?? (domain && name + '.' + domain);
+      try {
+        if (!target) throw new Error();
+        hostname(target);
+      } catch {
+        throw new DeploymentError(400, 'Specify a valid hostname or configure a gateway domain.');
+      }
+      if (target === access.host || owner.get(target, name)) {
+        throw new DeploymentError(409, 'This hostname is reserved or already assigned.');
+      }
+      try {
+        await run({ action: 'deploy', name, host: target, bundle });
+      } catch {
+        console.error(JSON.stringify({ event: 'deployment-failed', name, host: target, email, mode, sha256 }));
+        throw new DeploymentError(422, 'Activation failed. Check the app status, bindings and migration history.');
+      }
+      const result = { name, host: target, url: appUrl(target), status: 'running', sha256 };
+      console.log(JSON.stringify({ event: 'deployment', email, mode, ...result }));
+      return result;
+    });
+  }
+
   async function openDashboard(requested?: number) {
     const listenPort = requested ?? 8788;
     if (!Number.isInteger(listenPort) || listenPort < 1 || listenPort > 65535) throw new Error('Invalid dashboard port');
@@ -130,9 +161,9 @@ export async function serve(port: number) {
       throw new Error('Dashboard is already running at ' + new URL(dashboard.url).origin);
     }
     dashboard ??= await startDashboard(listenPort, snapshot, name => {
-      if (!exists.get(name)) throw new Error('Unknown app');
+      if (!inventoryForName.get(name)) throw new Error('Unknown app');
       return recentLogs(name);
-    }, access);
+    }, access, access?.deployEmail ? deployRemote : undefined);
     return dashboard.url;
   }
 
@@ -163,7 +194,7 @@ export async function serve(port: number) {
         }
         const host = hostname(requested ?? `${name}.${domain}`);
         if (access?.host === host) throw new Error('Hostname reserved for the dashboard: ' + host);
-        if (db.prepare('SELECT name FROM apps WHERE host = ? AND name <> ?').get(host, name)) {
+        if (owner.get(host, name)) {
           throw new Error('Hostname already assigned: ' + host);
         }
         validateBundle(command.bundle);

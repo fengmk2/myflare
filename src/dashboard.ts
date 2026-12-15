@@ -5,6 +5,9 @@ import type { AddressInfo } from 'node:net';
 import { readFileSync } from 'node:fs';
 import type { accessConfig } from './access.ts';
 import { appName } from './project.ts';
+import { DeploymentError } from './remote.ts';
+
+const maxDeploymentBytes = 32 * 1024 * 1024;
 
 const dashboardPage = readFileSync(new URL('./dashboard.html', import.meta.url), 'utf8');
 const policy = [
@@ -13,7 +16,8 @@ const policy = [
 ].join('; ');
 
 export async function startDashboard(
-  port: number, read: () => unknown, logs: (name: string) => string, access?: ReturnType<typeof accessConfig>,
+  port: number, read: () => object, logs: (name: string) => string, access?: ReturnType<typeof accessConfig>,
+  deploy?: (body: Buffer, mode: 'create' | 'update', email: string) => Promise<unknown>,
 ) {
   const token = randomBytes(32).toString('base64url');
   const bearer = Buffer.from('Bearer ' + token);
@@ -25,8 +29,9 @@ export async function startDashboard(
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
-    function fail(status: number) {
-      res.writeHead(status).end(JSON.stringify({ error: STATUS_CODES[status] }));
+    function fail(status: number, message = STATUS_CODES[status]) {
+      if (!req.complete) res.shouldKeepAlive = false;
+      res.writeHead(status).end(JSON.stringify({ error: message }));
     }
 
     const { host, origin, 'sec-fetch-site': site } = req.headers;
@@ -37,19 +42,54 @@ export async function startDashboard(
     if (req.headersDistinct.host?.length !== 1 || (!remote && host !== address.host) ||
         (origin !== undefined && origin !== (remote ? 'https://' + remote.host : address.origin)) ||
         (!navigation && site !== undefined && site !== 'same-origin' && site !== 'none')) return fail(403);
-    if (req.method !== 'GET') {
-      res.setHeader('Allow', 'GET');
+    const upload = req.url === '/api/deploy';
+    if (upload && (!remote?.deployEmail || !deploy)) return fail(403);
+    if (req.method !== (upload ? 'POST' : 'GET')) {
+      res.setHeader('Allow', upload ? 'POST' : 'GET');
       return fail(405);
     }
+    let email: string | null = null;
     if (remote) {
       const assertions = req.headersDistinct['cf-access-jwt-assertion'];
-      if (assertions?.length !== 1 || !await remote.verify(assertions[0]).catch(() => null)) return fail(403);
+      if (assertions?.length !== 1) return fail(403);
+      email = await remote.verify(assertions[0]).catch(() => null);
+      if (!email) return fail(403);
     } else if (req.url !== '/') {
       const auth = Buffer.from(req.headers.authorization ?? '');
       if (req.headersDistinct.authorization?.length !== 1 ||
           auth.length !== bearer.length || !timingSafeEqual(auth, bearer)) {
         res.setHeader('WWW-Authenticate', 'Bearer');
         return fail(401);
+      }
+    }
+    // A local bearer only permits reads, even if the gateway has a deployment callback.
+    const publish = remote?.deployEmail && email === remote.deployEmail ? deploy : undefined;
+    if (upload) {
+      if (!publish || !email) return fail(403);
+      const modes = req.headersDistinct['x-myflare-deploy'];
+      const mode = modes?.[0];
+      if (modes?.length !== 1 || (mode !== 'create' && mode !== 'update')) return fail(400);
+      const types = req.headersDistinct['content-type'];
+      if (types?.length !== 1 || !/^application\/json(?:\s*;\s*charset=(?:utf-8|"utf-8"))?$/i.test(types[0]) ||
+          req.headersDistinct['content-encoding']) return fail(415);
+      if (Number(req.headers['content-length']) > maxDeploymentBytes) return fail(413);
+      const chunks: Buffer[] = [];
+      let bytes = 0;
+      try {
+        // Preserve the socket on early exit so the client receives the size error.
+        for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+          bytes += chunk.length;
+          if (bytes > maxDeploymentBytes) return fail(413);
+          chunks.push(chunk);
+        }
+      } catch {
+        return fail(400);
+      }
+      if (!bytes || !req.complete) return fail(400);
+      try {
+        return res.end(JSON.stringify(await publish(Buffer.concat(chunks, bytes), mode, email)));
+      } catch (error) {
+        return error instanceof DeploymentError ? fail(error.status, error.message) : fail(500);
       }
     }
     if (req.url === '/') {
@@ -59,7 +99,8 @@ export async function startDashboard(
 
     if (req.url === '/api/apps') {
       try {
-        return res.end(JSON.stringify(read()));
+        const snapshot = read();
+        return res.end(JSON.stringify(publish ? { ...snapshot, deployEnabled: true } : snapshot));
       } catch {
         return fail(500);
       }

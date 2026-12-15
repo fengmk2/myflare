@@ -11,9 +11,10 @@ const checkout = resolve(process.env.MYFLARE_CLIENT_DIR ||
 
 function verify(dir) {
   const meta = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
-  if (meta.name !== 'myflare' || meta.version !== '0.5.0' || !existsSync(join(dir, 'dist/project.js'))) {
-    throw new Error('Expected a built Myflare 0.5.0 client in ' + dir);
+  if (meta.name !== 'myflare' || !['0.5.0', '0.6.0'].includes(meta.version) || !existsSync(join(dir, 'dist/project.js'))) {
+    throw new Error('Expected a built Myflare 0.5.0 or 0.6.0 client in ' + dir);
   }
+  return meta.version;
 }
 
 export function setup() {
@@ -35,8 +36,7 @@ export function setup() {
       rmSync(dir, { recursive: true, force: true });
     }
   }
-  verify(checkout);
-  return { client: 'myflare@0.5.0', path: checkout };
+  return { client: 'myflare@' + verify(checkout), path: checkout };
 }
 
 export async function client() {

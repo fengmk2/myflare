@@ -76,3 +76,13 @@ test('verify a signed Access application identity against a pinned team and appl
   const unavailable = accessConfig(env, async () => new Response(null, { status: 503 }))!;
   assert.equal(await unavailable.verify(token), null);
 });
+
+test('publishing requires an explicit switch and a pinned Access identity', () => {
+  const pinned = { ...env, MYFLARE_ACCESS_EMAIL: 'owner@example.org' };
+  assert.equal(accessConfig(pinned)?.deployEmail, undefined);
+  assert.equal(accessConfig({ ...pinned, MYFLARE_REMOTE_DEPLOY: '0' })?.deployEmail, undefined);
+  assert.equal(accessConfig({ ...pinned, MYFLARE_REMOTE_DEPLOY: '1' })?.deployEmail, 'owner@example.org');
+  assert.throws(() => accessConfig({ ...env, MYFLARE_REMOTE_DEPLOY: '1' }), /MYFLARE_ACCESS_EMAIL/);
+  assert.throws(() => accessConfig({ MYFLARE_REMOTE_DEPLOY: '1' }), /MYFLARE_ACCESS_EMAIL/);
+  assert.throws(() => accessConfig({ ...pinned, MYFLARE_REMOTE_DEPLOY: 'yes' }), /MYFLARE_REMOTE_DEPLOY/);
+});

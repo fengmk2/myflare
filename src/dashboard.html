@@ -110,6 +110,27 @@ dl { margin:15px 0 24px; display:grid; grid-template-columns:1fr 1fr; gap:20px 1
 dd { font-weight:560; margin-top:3px }
 dt { font-size:12px; color:var(--muted) }
 pre { white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.7 ui-monospace,monospace; margin:12px 0; border-radius:10px; padding:16px; background:#19212d; color:#dfe6ef; min-height:160px; max-height:46vh; overflow:auto }
+.control.primary,.control.primary:hover { background:#cf4812; color:white; border-color:#c8430d }
+.control.primary:not(:disabled):hover { background:#b73d0b }
+#upload { margin:auto; width:min(500px,94%); height:auto; max-height:94dvh; padding:24px; border-radius:16px; box-shadow:0 24px 64px #15202d30 }
+#upload h2 { font-size:21px }
+#upload p { margin-top:10px }
+#dismiss { padding:6px }
+#package { display:block; width:100%; font-weight:450; padding:0 10px 0 0; height:auto; margin-top:18px }
+#package::file-selector-button { font:inherit; font-weight:550; background:#f5f6f8; padding:10px 14px; margin:0 12px 0 0; border:none; border-right:1px solid var(--line); cursor:pointer }
+#upload dl { grid-template-columns:repeat(2,minmax(0,1fr)); gap:13px; margin:18px 0 0; padding:16px 0 }
+#upload dd { overflow-wrap:anywhere; font-size:13px }
+#upload dl div:nth-child(n+5) { grid-column:1/-1 }
+#deploy-files dd,#digest { font:12px/1.5 ui-monospace,monospace; white-space:pre-wrap }
+#deploy-files dd { max-height:80px; overflow:auto }
+#replace-release { display:flex; align-items:flex-start; gap:9px; overflow-wrap:anywhere; margin-top:15px; cursor:pointer; font-size:13px }
+#confirm { height:16px; width:16px; margin:2px 0 0; flex:none; accent-color:#cd470f }
+#deploy-result { margin-top:16px; overflow-wrap:anywhere; border-radius:9px; padding:12px; background:#f2f4f7; font-size:13px }
+#deploy-result.alert { background:#fff1ed }
+#deploy-result.success { background:#eaf8f1; color:#097552 }
+#deploy-result a { display:flex; margin-top:5px; width:fit-content; max-width:100%; text-decoration:underline }
+#deploy-actions { justify-content:flex-end; margin-top:22px }
+#publish:disabled { cursor:not-allowed }
 @media(max-width:920px) {
   .metrics { gap:10px }.metric { padding:16px }.measure { right:10px; top:12px; width:25px; height:25px }
   td,th { padding-inline:9px }
@@ -138,6 +159,9 @@ pre { white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.7 ui-monospace,m
   #plot { height:105px; margin-left:30px; margin-right:8px }
   .bucket:first-child span { left:0 }.bucket:last-child span { right:0 }
   .bucket::after { display:none!important }
+  .title .controls { flex-wrap:wrap }
+  .title .controls button { white-space:nowrap }
+  #upload { padding:18px }
   .drawer { padding:21px }.tile { display:none }
   h2 { font-size:16px }.brand { font-size:19px }.sun { width:23px }
 }
@@ -150,6 +174,7 @@ pre { white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.7 ui-monospace,m
   <symbol id="warning-icon" viewBox="0 0 24 24"><path d="M10.4 4a1.9 1.9 0 0 1 3.2 0l8.2 14.1a1.9 1.9 0 0 1-1.6 2.9H3.8a1.9 1.9 0 0 1-1.6-2.9zM12 9v4m0 4h.01"/></symbol>
   <symbol id="plug" viewBox="0 0 24 24"><path d="m14 4 6 6m-6-3 4-4m-1 7 4-4m-7 4-3 3m-1-3 3-3m-9 7 6 6m-3-6-4 4m7-1-4 4M6 12l6 6 2-2a4.2 4.2 0 0 0-6-6z"/></symbol>
   <symbol id="reload" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-2 8M20 4v6h-6"/></symbol>
+  <symbol id="upload-icon" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></symbol>
   <symbol id="out" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></symbol>
   <symbol id="find" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></symbol>
   <symbol id="arrow" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
@@ -170,6 +195,7 @@ pre { white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.7 ui-monospace,m
       <div class="controls">
         <button class="control" id="auto" aria-pressed="true"><svg><use href="#pulse"/></svg><span>Auto-refresh · 5s</span></button>
         <button class="control" id="refresh"><svg><use href="#reload"/></svg>Refresh</button>
+        <button class="control primary" id="deploy" hidden><svg><use href="#upload-icon"/></svg>Deploy</button>
       </div>
     </div>
     <div class="metrics">
@@ -195,10 +221,10 @@ pre { white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.7 ui-monospace,m
       <table><thead><tr><th>Application</th><th>Status</th><th>Uptime</th><th>Requests</th><th>5xx</th><th title="Average time to response headers">Avg latency</th><th>WebSockets</th><th aria-label="Details"></th></tr></thead><tbody></tbody></table>
       <p id="empty" hidden></p>
     </section>
-    <footer><span>Totals since gateway start · Read-only</span><span id="updated"></span></footer>
+    <footer><span>Totals since gateway start<span id="read-only"> · Read-only</span></span><span id="updated"></span></footer>
   </div>
 </main>
-<dialog aria-labelledby="app-name">
+<dialog id="details" aria-labelledby="app-name">
   <section class="drawer">
     <div class="spread"><h2 id="app-name"></h2><button id="close" aria-label="Close details"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div>
     <a id="external" rel="noopener noreferrer" target="_blank"><span></span><svg><use href="#out"/></svg></a>
@@ -207,6 +233,31 @@ pre { white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.7 ui-monospace,m
     <pre id="logs" tabindex="0"></pre>
     <p class="muted">Includes workerd output and messages logged by the application.</p>
   </section>
+</dialog>
+<dialog id="upload" aria-labelledby="deploy-title">
+  <div class="spread">
+    <h2 id="deploy-title">Deploy an application</h2>
+    <button id="dismiss" aria-label="Close deployment"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+  </div>
+  <p class="muted">Choose a trusted <code>.myflare</code> package created with the <strong>myflare-deploy</strong> skill’s <code>pack</code> command. Maximum 32 MiB.</p>
+  <input id="package" type="file" accept=".myflare" aria-label="Release package">
+  <section id="review" hidden>
+    <dl>
+      <div><dt>Application</dt><dd id="deploy-app"></dd></div>
+      <div><dt>Hostname</dt><dd id="deploy-host"></dd></div>
+      <div><dt>Package size</dt><dd id="deploy-bytes"></dd></div>
+      <div><dt>D1 migrations</dt><dd id="deploy-count"></dd></div>
+      <div id="deploy-files"><dt>Migration files</dt><dd></dd></div>
+      <div><dt>SHA-256</dt><dd id="digest"></dd></div>
+    </dl>
+    <p id="migration-warning" class="muted">Pending SQL runs before startup. Rolling back the code keeps committed database changes.</p>
+    <label id="replace-release"><input id="confirm" type="checkbox"><span></span></label>
+  </section>
+  <div id="deploy-result" role="status" aria-live="polite" hidden></div>
+  <div class="flex" id="deploy-actions">
+    <button class="control" id="cancel-deploy">Cancel</button>
+    <button class="control primary" id="publish" disabled>Deploy</button>
+  </div>
 </dialog>
 <script>
 'use strict';
@@ -224,7 +275,12 @@ const clock = ms => new Date(ms).toLocaleTimeString('en-GB', {hour:'2-digit', mi
 const sum = key => data.apps.reduce((n, app) => n + app[key], 0);
 const latency = app => app.avgMs == null ? '—' : app.avgMs.toFixed(1) + ' ms';
 const status = app => app.status === 'running' ? 'Running' : 'Stopped';
-const drawer = $('dialog');
+const drawer = $('#details');
+const upload = $('#upload');
+const pack = $('#package');
+const publish = $('#publish');
+const confirmUpdate = $('#confirm');
+let release, uploading = false;
 function duration(start) {
   if (!start) return '—';
   const sec = Math.max(0, Math.floor((data.now - start) / 1000));
@@ -255,6 +311,7 @@ function connection(text, cls) {
 function signIn() {
   auto = false;
   if (drawer.open) drawer.close();
+  if (upload.open) upload.close();
   data = undefined;
   $('tbody').replaceChildren();
   $('#logs').textContent = '';
@@ -378,7 +435,7 @@ async function details() {
     ['Last request', app.lastRequestAt ? new Date(app.lastRequestAt).toLocaleString('en-GB') : 'None yet'],
     ['Previous release', app.rollback ? 'Available' : 'None'],
   ];
-  $('dl').replaceChildren(...fields.map(([key, value]) => {
+  $('#details dl').replaceChildren(...fields.map(([key, value]) => {
     const field = element('div');
     field.append(element('dt', key), element('dd', value));
     return field;
@@ -404,6 +461,10 @@ async function refresh() {
   try {
     data = await api('/api/apps');
     $('#content').hidden = false;
+    const enabled = !local && data.deployEnabled === true;
+    $('#deploy').hidden = !enabled;
+    $('#read-only').hidden = enabled;
+    if (!enabled && upload.open) upload.close();
     $('#warning').hidden = true;
     connection('Gateway online', 'running');
     $('#uptime').textContent = 'Gateway port ' + data.port + '  ·  Up for ' + duration(data.startedAt);
@@ -422,6 +483,121 @@ async function refresh() {
     }
   } finally { refreshing = $('#refresh').disabled = false; }
 }
+function report(message, style = '') {
+  const box = $('#deploy-result');
+  box.className = style;
+  box.hidden = !message;
+  box.textContent = message;
+  return box;
+}
+function clearRelease() {
+  release = undefined;
+  $('#review').hidden = publish.disabled = true;
+  confirmUpdate.checked = false;
+  publish.textContent = 'Deploy';
+  report('');
+}
+function validHost(host) {
+  return typeof host === 'string' && host.length <= 253 &&
+    host.split('.').every(part => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(part));
+}
+$('#deploy').onclick = () => {
+  if (!local && data?.deployEnabled === true && !uploading) {
+    clearRelease();
+    pack.value = '';
+    $('#cancel-deploy').textContent = 'Cancel';
+    pack.disabled = publish.hidden = false;
+    upload.showModal();
+  }
+};
+$('#dismiss').onclick = $('#cancel-deploy').onclick = () => upload.close();
+upload.oncancel = event => { if (uploading) event.preventDefault(); };
+upload.onclose = () => { pack.value = ''; clearRelease(); };
+confirmUpdate.onchange = () => { publish.disabled = !release || uploading || !confirmUpdate.checked; };
+pack.onchange = async () => {
+  clearRelease();
+  const file = pack.files[0];
+  if (!file) return;
+  if (!/\.myflare$/i.test(file.name)) return report('Choose a .myflare package.', 'alert');
+  if (file.size > 32 * 1024 * 1024) return report('The package exceeds the 32 MiB limit.', 'alert');
+  report('Checking package…');
+  try {
+    const bytes = await file.arrayBuffer();
+    const hash = await crypto.subtle.digest('SHA-256', bytes);
+    if (pack.files[0] !== file || !upload.open) return;
+    const sha256 = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
+    const { action, name, host, bundle } = JSON.parse(new TextDecoder('utf-8', {fatal:true}).decode(bytes));
+    if (action !== 'deploy' || typeof name !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,62}$/.test(name) ||
+        bundle?.config?.name !== name || typeof bundle.source !== 'string') throw new Error();
+    if (bundle.native) return report('Native workerd packages require deployment from the gateway host.', 'alert');
+    const existing = data.apps.find(app => app.name === name);
+    const target = host ?? existing?.host ?? (data.domain ? name + '.' + data.domain : undefined);
+    if (host === null || (target !== undefined && (!validHost(target) || target === location.hostname))) {
+      return report('This package specifies an invalid or reserved hostname.', 'alert');
+    }
+    if (existing && existing.host !== target) return report('An update must keep the existing hostname.', 'alert');
+    if (data.apps.some(app => app.host === target && app.name !== name)) return report('Another app uses this hostname.', 'alert');
+    const migrations = bundle.migrations ?? [];
+    const files = migrations.map(m => {
+      if (typeof m.binding !== 'string' || typeof m.name !== 'string') throw new Error();
+      return m.binding + ' · ' + m.name;
+    });
+    $('#deploy-app').textContent = name;
+    $('#deploy-host').textContent = target ?? 'Gateway default';
+    $('#deploy-bytes').textContent = count(bytes.byteLength) + ' bytes';
+    $('#deploy-count').textContent = count(files.length);
+    $('#deploy-files').hidden = $('#migration-warning').hidden = !files.length;
+    $('#deploy-files dd').textContent = files.join('\n');
+    $('#digest').textContent = sha256;
+    $('#replace-release').hidden = !existing;
+    $('#replace-release span').textContent = 'Replace the current release of ' + name + ' on ' + target + '.';
+    $('#review').hidden = false;
+    publish.textContent = existing ? 'Update app' : 'Create app';
+    publish.disabled = !!existing;
+    release = { name, target, bytes, sha256, mode: existing ? 'update' : 'create' };
+    report('');
+  } catch {
+    if (pack.files[0] === file) report('Could not read this package. Choose a valid Myflare release.', 'alert');
+  }
+};
+publish.onclick = async () => {
+  if (uploading || !release || local || !data?.deployEnabled || (release.mode === 'update' && !confirmUpdate.checked)) return;
+  const { name, target, bytes, mode, sha256 } = release;
+  release = undefined;
+  uploading = pack.disabled = publish.disabled = confirmUpdate.disabled = $('#dismiss').disabled = $('#cancel-deploy').disabled = true;
+  report('Deploying ' + name + '…');
+  try {
+    const response = await fetch('/api/deploy', {
+      method:'POST', headers:{'Content-Type':'application/json', 'X-Myflare-Deploy':mode}, body:bytes,
+      redirect:'manual', credentials:'same-origin', cache:'no-store', signal:AbortSignal.timeout(180000),
+    });
+    if (response.status === 401 || response.status === 403 || response.type === 'opaqueredirect') return signIn();
+    const result = await response.json();
+    if (!response.ok) {
+      const reason = typeof result?.error === 'string' ? result.error.slice(0, 240) : 'Request failed.';
+      report('Deployment rejected. ' + reason, 'alert');
+      return;
+    }
+    const url = new URL(result.url);
+    if (result.name !== name || result.status !== 'running' || result.sha256 !== sha256 ||
+        (target && result.host !== target) || result.host !== url.hostname || !['http:', 'https:'].includes(url.protocol)) {
+      throw new Error();
+    }
+    const link = element('a', url.origin);
+    link.href = url.origin;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.append(icon('out'));
+    report(name + ' is running.', 'success').append(link);
+  } catch {
+    report('Deployment status is unknown. Check the application before submitting again.', 'alert');
+  } finally {
+    uploading = $('#dismiss').disabled = $('#cancel-deploy').disabled = confirmUpdate.disabled = false;
+    $('#cancel-deploy').textContent = 'Close';
+    publish.hidden = true;
+    if (upload.open) refresh();
+  }
+};
 $('#close').onclick = () => drawer.close();
 drawer.onclose = () => { selected = logsRequest = undefined; $('#logs').textContent = ''; };
 drawer.onclick = event => { if (event.target === drawer && event.clientX < drawer.getBoundingClientRect().left) drawer.close(); };

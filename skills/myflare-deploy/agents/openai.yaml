@@ -1,3 +1,4 @@
 interface:
   display_name: "Myflare Deploy"
-  short_description: "Deploy Workers and Void apps to a remote Myflare host"
+  short_description: "Deploy apps to Myflare over HTTPS with Cloudflare Access"
+  default_prompt: "Use $myflare-deploy to build this app, deploy it to my Myflare gateway, and verify the resulting URL."

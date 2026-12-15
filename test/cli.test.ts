@@ -379,7 +379,7 @@ test('deployment skill previews and hands off a release without overwriting anot
   const { root, cli, call, host } = await fixture(t);
   const env = {
     ...process.env, MYFLARE_HOME: join(root, 'home'), MYFLARE_CLIENT_DIR: process.cwd(),
-    MYFLARE_SSH: undefined, MYFLARE_SSH_CONFIG: undefined,
+    MYFLARE_SSH: undefined, MYFLARE_SSH_CONFIG: undefined, MYFLARE_ADMIN: undefined,
   };
   const run = async (...args: string[]) => {
     const { stdout } = await promisify(execFile)(process.execPath, [
@@ -401,7 +401,7 @@ test('deployment skill previews and hands off a release without overwriting anot
   assert.equal(plan.sha256, packed.sha256);
   assert.deepEqual(await run('inspect', file), plan);
   assert.deepEqual((await run('status', '--local')).apps, []);
-  await assert.rejects(run('deploy', project), /authorized SSH alias/);
+  await assert.rejects(run('deploy', project, '--admin', 'http://insecure.test'), /HTTPS/);
   await assert.rejects(run('status', '--ssh=-unknown'), /authorized SSH alias/);
   await assert.rejects(run('deploy', project, '--update', '--local'), /cannot create/);
   await assert.rejects(run('apply', file, '--name', 'demo', '--sha256', 'bad', '--local'), /does not match/);

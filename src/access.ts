@@ -16,6 +16,11 @@ export function accessConfig(env: NodeJS.ProcessEnv, fetchKeys?: FetchImplementa
     MYFLARE_ACCESS_AUD: audience,
     MYFLARE_ACCESS_EMAIL: email,
   } = env;
+  if (env.MYFLARE_REMOTE_DEPLOY !== undefined && !['0', '1'].includes(env.MYFLARE_REMOTE_DEPLOY)) {
+    throw new Error('MYFLARE_REMOTE_DEPLOY must be 0 or 1.');
+  }
+  const deploy = env.MYFLARE_REMOTE_DEPLOY === '1';
+  if (deploy && !email) throw new Error('Remote deployment requires MYFLARE_ACCESS_EMAIL.');
   if ([configuredHost, team, audience, email].every(value => value === undefined)) return;
   if (!configuredHost || !team || !audience) {
     throw new Error('Set MYFLARE_ACCESS_HOST, MYFLARE_ACCESS_TEAM and MYFLARE_ACCESS_AUD together.');
@@ -51,5 +56,6 @@ export function accessConfig(env: NodeJS.ProcessEnv, fetchKeys?: FetchImplementa
     }
   }
 
-  return { host, verify };
+  const options: { deployEmail?: string } = deploy ? { deployEmail: email } : {};
+  return { host, verify, ...options };
 }
