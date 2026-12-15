@@ -1,18 +1,18 @@
-// Use the bundler that produced Myflare 0.5.0 releases, even with an older global CLI.
+// Use a pinned bundler, independent of any global CLI installation.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const revision = 'd55922932461066b6bebecb0f9e8affa27edb0d6';
+const revision = '195341169e380848426e1bd3974be810561385ce';
 const checkout = resolve(process.env.MYFLARE_CLIENT_DIR ||
   join(process.env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'myflare-deploy', revision));
 
 function verify(dir) {
   const meta = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
-  if (meta.name !== 'myflare' || !['0.5.0', '0.6.0'].includes(meta.version) || !existsSync(join(dir, 'dist/project.js'))) {
-    throw new Error('Expected a built Myflare 0.5.0 or 0.6.0 client in ' + dir);
+  if (meta.name !== 'myflare' || !['0.6.0', '0.6.1'].includes(meta.version) || !existsSync(join(dir, 'dist/project.js'))) {
+    throw new Error('Expected a built Myflare 0.6.0 or 0.6.1 client in ' + dir);
   }
   return meta.version;
 }

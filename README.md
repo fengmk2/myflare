@@ -28,7 +28,7 @@ Install the [myflare-deploy skill](skills/myflare-deploy) from `fengmk2/myflare`
 
 > Use $myflare-deploy to build this Void app, deploy it as weather on my configured gateway, and verify /api/health.
 
-The skill sends a release over HTTPS through [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/cli-commands/). The build machine needs Node.js 24.11+, Git, npm and cloudflared on macOS, Linux or WSL. The gateway needs Myflare 0.6.0 or later with [HTTPS deployment enabled](#enable-https-deployment). SSH access is optional. To run the gateway from this repository, follow the [source installation steps](#run-the-counter-locally).
+The skill sends a release over HTTPS through [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/cli-commands/). The build machine needs Node.js 24.11+, Git, npm and cloudflared on macOS, Linux or WSL. The gateway needs Myflare 0.6.1 or later with [HTTPS deployment enabled](#enable-https-deployment). SSH access is optional. To run the gateway from this repository, follow the [source installation steps](#run-the-counter-locally).
 
 The skill has **no default server**. Supply your trusted HTTPS admin origin via `--admin`, `MYFLARE_ADMIN`, or a private one-line `~/.config/myflare/admin` file. Keep the value outside the project and remove any older `MYFLARE_SSH` setting. From your app's root, point `MF` at the installed helper.
 
@@ -233,7 +233,24 @@ The administrator can deploy to **any app on this gateway**. Access enforces the
 
 A successful POST returns HTTP 200 with `name`, `host`, `url`, `status` and the uploaded bytes' `sha256`. The gateway checks app and hostname conflicts before activation. Creating an existing app, updating a missing app or moving an existing hostname returns 409. A package over the size limit returns 413. Activation failures return 422. Check app status and the public route before retrying a request with an uncertain outcome. Committed database migrations survive a code rollback.
 
-HTTPS accepts bundled Workers, Void builds and static sites. Native `config.capnp` apps require trusted local or SSH deployment because they can access host resources. Set `MYFLARE_REMOTE_DEPLOY=0` and restart to restore read-only remote access.
+HTTPS accepts bundled Workers, Void builds and static sites. Native `config.capnp` apps can access host resources and require the trusted host CLI.
+
+### Local writes on a protected gateway
+
+Enabling remote deployment also locks writes to the local control socket. Myflare records this requirement in the app registry. Local deployments, restarts, rollbacks and deletions require the same administrator's signed Cloudflare Access application token. On the gateway host, use the installed CLI and specify the trusted admin origin explicitly.
+
+```sh
+export MYFLARE_ADMIN=https://admin.example.com
+cloudflared access login --quiet "$MYFLARE_ADMIN"
+myflare deploy ./native --name example --access "$MYFLARE_ADMIN"
+myflare restart example --access "$MYFLARE_ADMIN"
+```
+
+The CLI reads the application token from cloudflared only when `--access` is supplied. Use it only with the gateway owner's trusted local socket. The skill's raw local and SSH transports carry no credentials and cannot publish to a locked registry. Local `list`, `logs` and `dashboard` remain read-only for the owner.
+
+Set `MYFLARE_REMOTE_DEPLOY=0` and restart to turn off HTTPS uploads. The local write lock remains. If Access configuration or the pinned administrator email is missing, protected writes stop until the configuration is restored. New standalone registries that have never enabled remote deployment retain local CLI operation.
+
+Keep the gateway account, login session, data directory and service configuration private. The operating system owner can change files and processes. Cloudflare Access controls gateway requests and does not isolate untrusted applications on the same machine.
 
 ## Manage releases
 

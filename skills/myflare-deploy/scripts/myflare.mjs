@@ -70,6 +70,7 @@ function send(dest, input) {
   }
   const match = /^([\s\S]*)\n(\d{3})$/.exec(result.stdout);
   if (!match) fail('Unexpected gateway response. Check remote shell startup output.');
+  if (match[2] === '403') fail('Cloudflare Access authentication required. Use the HTTPS deployment flow.');
   if (match[2] !== '200') {
     const reason = match[1].split('\n')[0];
     if (/^(?:Hostname already assigned|Hostname reserved|Pass --host|Set MYFLARE_SECRET_|Deployment exceeds)/.test(reason)) {
@@ -141,7 +142,7 @@ function readPackage(file) {
 }
 
 async function publish(dest, item, update) {
-  if (dest.https && item.summary.native) fail('Native config.capnp requires a trusted local or SSH deployment.');
+  if (dest.https && item.summary.native) fail('Native config.capnp requires the trusted gateway CLI with --access on a protected gateway.');
   const apps = await inventory(dest);
   if (dest.https && !dest.deployEnabled) fail('HTTPS deployment is disabled on this gateway.');
   const current = apps.find(app => app.name === item.name);

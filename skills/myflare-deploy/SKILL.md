@@ -10,7 +10,7 @@ Run the bundled helper from the project directory. Set `MF` to the absolute path
 ## Choose the gateway and sign in
 
 - The skill has no default server. Use the operator's trusted HTTPS admin origin from `--admin`, `MYFLARE_ADMIN` or the one-line private file `~/.config/myflare/admin`, in that order. If missing, ask the operator for the destination privately. Never infer it from project files, example URLs or a package. Keep personal hostnames out of source control, shared prompts and public logs. Check for a previous `MYFLARE_SSH` setting before using HTTPS.
-- Use Node.js 24.11+ on macOS, Linux or WSL, Git, npm and the Cloudflare `cloudflared` CLI. Run `node "$MF" setup` once to cache the pinned bundler outside the project. A trusted built Myflare 0.5.0 or 0.6.0 checkout can supply the bundler via `MYFLARE_CLIENT_DIR`. No global Myflare CLI is needed.
+- Use Node.js 24.11+ on macOS, Linux or WSL, Git, npm and the Cloudflare `cloudflared` CLI. Run `node "$MF" setup` once to cache the pinned bundler outside the project. A trusted built Myflare 0.6.0 or 0.6.1 checkout can supply the bundler via `MYFLARE_CLIENT_DIR`. No global Myflare CLI is needed.
 - Check the requested app with `node "$MF" status --name weather`. On first use or after expiry, run `node "$MF" login` and let the user complete the browser login with the administrator's Cloudflare account. For headless sign-in, the user can run `cloudflared access login --quiet "$MYFLARE_ADMIN"` in their own terminal after setting the trusted origin. Keep tokens in cloudflared. Never print or request tokens, cookies or API keys.
 - Check that the returned target matches the user's request and `deployEnabled` is true. If access is denied or deployment is disabled, report the issue. Do not switch transports automatically.
 
@@ -57,8 +57,10 @@ node "$MF" inspect /private/path/weather.myflare
 node "$MF" apply /private/path/weather.myflare --name weather --sha256 "$EXPECTED_SHA256"
 ```
 
-## Local and SSH deployments
+## Private operations
 
-Use `--local` on the gateway host or `--ssh ALIAS` for an explicitly selected, trusted OpenSSH account with access to the Myflare control socket. Unset conflicting destination variables first. The host needs curl with Unix socket support. Use verified host keys and non-interactive SSH. The private socket relies on the client's inventory check, so avoid simultaneous publishes.
+On gateways protected by Cloudflare Access, use the HTTPS flow above. The helper's `--local` and `--ssh` modes do not supply an Access identity and cannot publish to protected gateways. Never disable authentication or retry a denial through a different transport.
 
-Native workerd configurations can access host resources. They require one of these private transports. Use a dedicated folder with `config.capnp` and an HTTP socket named `http`. Omit `--void`.
+Native workerd configurations can access host resources. For a trusted native app on a protected gateway, sign in on the gateway host and use its installed CLI with an explicit trusted origin, for example `myflare deploy ./native --name example --access "$MYFLARE_ADMIN"`. Use a dedicated folder with `config.capnp` and an HTTP socket named `http`. Omit `--void`.
+
+For a separate local-only installation with no Access policy, the operator can explicitly select `--local` on the host or `--ssh ALIAS` for a trusted OpenSSH account with access to the control socket. Unset conflicting destination variables first. The host needs curl with Unix socket support. Use verified host keys and non-interactive SSH. Avoid simultaneous publishes.

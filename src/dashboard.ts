@@ -17,7 +17,7 @@ const policy = [
 
 export async function startDashboard(
   port: number, read: () => object, logs: (name: string) => string, access?: ReturnType<typeof accessConfig>,
-  deploy?: (body: Buffer, mode: 'create' | 'update', email: string) => Promise<unknown>,
+  deploy?: (body: Buffer, mode: 'create' | 'update', email: string, assertion: string) => Promise<unknown>,
 ) {
   const token = randomBytes(32).toString('base64url');
   const bearer = Buffer.from('Bearer ' + token);
@@ -49,10 +49,12 @@ export async function startDashboard(
       return fail(405);
     }
     let email: string | null = null;
+    let assertion: string | undefined;
     if (remote) {
       const assertions = req.headersDistinct['cf-access-jwt-assertion'];
       if (assertions?.length !== 1) return fail(403);
-      email = await remote.verify(assertions[0]).catch(() => null);
+      assertion = assertions[0];
+      email = await remote.verify(assertion).catch(() => null);
       if (!email) return fail(403);
     } else if (req.url !== '/') {
       const auth = Buffer.from(req.headers.authorization ?? '');
@@ -65,7 +67,7 @@ export async function startDashboard(
     // A local bearer only permits reads, even if the gateway has a deployment callback.
     const publish = remote?.deployEmail && email === remote.deployEmail ? deploy : undefined;
     if (upload) {
-      if (!publish || !email) return fail(403);
+      if (!publish || !email || !assertion) return fail(403);
       const modes = req.headersDistinct['x-myflare-deploy'];
       const mode = modes?.[0];
       if (modes?.length !== 1 || (mode !== 'create' && mode !== 'update')) return fail(400);
@@ -87,7 +89,7 @@ export async function startDashboard(
       }
       if (!bytes || !req.complete) return fail(400);
       try {
-        return res.end(JSON.stringify(await publish(Buffer.concat(chunks, bytes), mode, email)));
+        return res.end(JSON.stringify(await publish(Buffer.concat(chunks, bytes), mode, email, assertion)));
       } catch (error) {
         return error instanceof DeploymentError ? fail(error.status, error.message) : fail(500);
       }

@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage } from 'node:http';
 import { createConnection } from 'node:net';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import type { FetchImplementation } from 'jose';
 import { createGateway } from './gateway.ts';
 import { startDashboard } from './dashboard.ts';
 import { accessConfig } from './access.ts';
@@ -53,8 +54,9 @@ async function checkSocket() {
   }
 }
 
-export async function serve(port: number) {
-  const access = accessConfig(process.env);
+export async function serve(port: number, dashboardPort = 8788, fetchKeys?: FetchImplementation) {
+  const access = accessConfig(process.env, fetchKeys);
+  const adminEmail = process.env.MYFLARE_ACCESS_EMAIL;
   const domain = process.env.MYFLARE_DOMAIN && hostname(process.env.MYFLARE_DOMAIN, 'MYFLARE_DOMAIN');
   process.umask(0o077);
   mkdirSync(home, { recursive: true, mode: 0o700 });
@@ -62,6 +64,10 @@ export async function serve(port: number) {
   await checkSocket();
   const db = new DatabaseSync(join(home, 'registry.sqlite'));
   db.exec('CREATE TABLE IF NOT EXISTS apps (name TEXT PRIMARY KEY, host TEXT NOT NULL UNIQUE, current TEXT NOT NULL, previous TEXT)');
+  // Once protected, losing the launch environment must never reopen socket writes.
+  db.exec('CREATE TABLE IF NOT EXISTS gateway_policy (name TEXT PRIMARY KEY)');
+  if (access?.deployEmail) db.exec("INSERT OR IGNORE INTO gateway_policy VALUES ('access_required')");
+  const protectedWrites = !!db.prepare("SELECT 1 FROM gateway_policy WHERE name = 'access_required'").get();
   const lookup = db.prepare('SELECT * FROM apps WHERE name = ?');
   const all = db.prepare('SELECT * FROM apps ORDER BY name');
   const save = db.prepare(`INSERT INTO apps VALUES (?, ?, ?, ?) ON CONFLICT(name) DO UPDATE SET
@@ -125,7 +131,7 @@ export async function serve(port: number) {
     });
   }
 
-  async function deployRemote(body: Buffer, mode: Mode, email: string) {
+  async function deployRemote(body: Buffer, mode: Mode, email: string, assertion: string) {
     if (!access?.deployEmail || email !== access.deployEmail) throw new DeploymentError(403, 'Forbidden');
     const { name, host, bundle, sha256 } = parseRelease(body);
     if (closing) throw new DeploymentError(503, 'Gateway is shutting down.');
@@ -143,8 +149,9 @@ export async function serve(port: number) {
         throw new DeploymentError(409, 'This hostname is reserved or already assigned.');
       }
       try {
-        await run({ action: 'deploy', name, host: target, bundle });
-      } catch {
+        await run({ action: 'deploy', name, host: target, bundle }, assertion);
+      } catch (error) {
+        if (error instanceof DeploymentError) throw error;
         console.error(JSON.stringify({ event: 'deployment-failed', name, host: target, email, mode, sha256 }));
         throw new DeploymentError(422, 'Activation failed. Check the app status, bindings and migration history.');
       }
@@ -155,8 +162,8 @@ export async function serve(port: number) {
   }
 
   async function openDashboard(requested?: number) {
-    const listenPort = requested ?? 8788;
-    if (!Number.isInteger(listenPort) || listenPort < 1 || listenPort > 65535) throw new Error('Invalid dashboard port');
+    const listenPort = requested ?? dashboardPort;
+    if (!Number.isInteger(listenPort) || listenPort < (requested === undefined ? 0 : 1) || listenPort > 65535) throw new Error('Invalid dashboard port');
     if (dashboard && requested !== undefined && Number(new URL(dashboard.url).port || 80) !== requested) {
       throw new Error('Dashboard is already running at ' + new URL(dashboard.url).origin);
     }
@@ -167,7 +174,14 @@ export async function serve(port: number) {
     return dashboard.url;
   }
 
-  async function run(command: Command) {
+  async function run(command: Command, assertion?: string) {
+    // Authenticate at execution, even after uploads and time spent in the queue.
+    // Keep the credential out of the command, database, worker environment and logs.
+    if (protectedWrites && !['list', 'logs', 'dashboard'].includes(command.action)) {
+      if (!access || !adminEmail || !assertion || await access.verify(assertion) !== adminEmail) {
+        throw new DeploymentError(403, 'Cloudflare Access authentication required. Use the signed-in deployment skill or pass --access with the trusted admin origin.');
+      }
+    }
     if (command.action === 'dashboard') return openDashboard(command.port);
     if (command.action === 'list') {
       return (all.all() as unknown as App[]).map(app =>
@@ -229,9 +243,11 @@ export async function serve(port: number) {
       if (req.method !== 'POST' || req.url !== '/' || closing) throw new Error('Unavailable');
       const command = await readCommand(req);
       if (closing) throw new Error('Shutting down');
-      res.end(await enqueue(() => run(command)));
+      const assertions = req.headersDistinct['cf-access-jwt-assertion'];
+      const assertion = assertions?.length === 1 ? assertions[0] : undefined;
+      res.end(await enqueue(() => run(command, assertion)));
     } catch (error) {
-      res.writeHead(400).end((error as Error).message);
+      res.writeHead(error instanceof DeploymentError ? error.status : 400).end((error as Error).message);
     }
   });
   const gateway = createGateway(host => active.get(host)?.port, metrics);
