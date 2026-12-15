@@ -22,6 +22,29 @@ myflare list
 
 Open [demo.localhost:8787](http://demo.localhost:8787). For a Void app, build first and run `myflare deploy . --void --host demo.localhost`. To assign a public subdomain to every new app, configure [wildcard routing](#wildcard-routing).
 
+## Deploy from another computer with an agent
+
+Install the [myflare-deploy skill](skills/myflare-deploy) on the computer that builds the app. In an agent that supports GitHub skills, ask it to install `skills/myflare-deploy` from `fengmk2/myflare`. You can also copy that directory into your agent's skills folder.
+
+For direct deployment, use a trusted SSH alias for the account running the gateway. The helper needs Node.js 24.11+, OpenSSH, Git and npm on macOS, Linux or WSL. The gateway host needs curl with Unix socket support and Myflare 0.5.0. The dashboard remains read-only. No public deployment endpoint is needed.
+
+> Use $myflare-deploy to build this Void app, deploy it as weather on my SSH alias myflare-home, and verify /api/health.
+
+The agent can also run these commands from a Void project after its production build. Set `MF` to the installed helper's path.
+
+```sh
+MF="$HOME/.codex/skills/myflare-deploy/scripts/myflare.mjs"
+export MYFLARE_SSH=myflare-home
+node "$MF" setup
+node "$MF" plan . --void --name weather
+node "$MF" status --name weather
+node "$MF" deploy . --void --name weather
+```
+
+The helper bundles locally using a pinned client, streams the release over SSH to the private gateway socket and verifies the assigned route. For a Wrangler project, omit `--void`. Add `--update` only to replace an existing app. If SSH is unavailable, use the skill's [private handoff](skills/myflare-deploy/SKILL.md#private-handoff-without-ssh) to move a release to the gateway machine for local approval and installation.
+
+The SSH account and deployment socket grant administrative access. Give access only to trusted operators. The helper's safeguards guide the agent and do not provide access control for an untrusted user.
+
 ## Run the counter locally
 
 Install Node.js 24.11 or later and npm. Clone the repository and start the gateway in one terminal. `npm ci` also builds the CLI.

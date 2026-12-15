@@ -1,0 +1,3 @@
+interface:
+  display_name: "Myflare Deploy"
+  short_description: "Deploy Workers and Void apps to a remote Myflare host"

@@ -374,3 +374,50 @@ test('snapshot a native config.capnp and run a Dynamic Worker after restart', as
   await cli('restart', 'demo');
   assert.equal(await call('/'), 'dynamic');
 });
+
+test('deployment skill previews and hands off a release without overwriting another app', { timeout: 30_000 }, async t => {
+  const { root, cli, call, host } = await fixture(t);
+  const env = {
+    ...process.env, MYFLARE_HOME: join(root, 'home'), MYFLARE_CLIENT_DIR: process.cwd(),
+    MYFLARE_SSH: undefined, MYFLARE_SSH_CONFIG: undefined,
+  };
+  const run = async (...args: string[]) => {
+    const { stdout } = await promisify(execFile)(process.execPath, [
+      'skills/myflare-deploy/scripts/myflare.mjs', ...args,
+    ], { env, timeout: 12_000 });
+    return JSON.parse(stdout);
+  };
+  const file = join(root, 'demo.myflare');
+  const project = join(root, 'project');
+  await mkdir(project);
+  await writeFile(join(project, 'wrangler.json'), JSON.stringify({
+    name: 'demo', main: 'index.js', compatibility_date: '2026-10-01', vars: { KEY: 'private-demo-value' },
+  }));
+  await writeFile(join(project, 'index.js'), 'export default { fetch() { return new Response("v1"); } };');
+  const plan = await run('plan', project, '--host', host);
+  assert.deepEqual(plan.variables, ['KEY']);
+  assert.doesNotMatch(JSON.stringify(plan), /private-demo-value/);
+  const packed = await run('pack', project, '--host', host, '--out', file);
+  assert.equal(plan.sha256, packed.sha256);
+  assert.deepEqual(await run('inspect', file), plan);
+  assert.deepEqual((await run('status', '--local')).apps, []);
+  await assert.rejects(run('deploy', project), /authorized SSH alias/);
+  await assert.rejects(run('status', '--ssh=-unknown'), /authorized SSH alias/);
+  await assert.rejects(run('deploy', project, '--update', '--local'), /cannot create/);
+  await assert.rejects(run('apply', file, '--name', 'demo', '--sha256', 'bad', '--local'), /does not match/);
+  await assert.rejects(run('apply', file, '--name', 'other', '--sha256', packed.sha256, '--local'), /does not match/);
+  assert.equal((await cli('list')).stdout.trim(), 'No apps deployed.');
+  const release = await run('apply', file, '--name', 'demo', '--sha256', packed.sha256, '--local');
+  assert.equal(release.url, 'https://' + host);
+  assert.equal(await call('/'), 'v1');
+  await writeFile(join(project, 'index.js'), 'export default { fetch() { return new Response("v2"); } };');
+  await assert.rejects(run('deploy', project, '--local'), /already exists/);
+  await assert.rejects(run('deploy', project, '--local', '--name', 'other', '--host', host), /another app/);
+  await assert.rejects(run('deploy', project, '--local', '--update', '--host', 'move.test'), /change an existing hostname/);
+  assert.equal(await call('/'), 'v1');
+  await run('deploy', project, '--local', '--update');
+  assert.equal(await call('/'), 'v2');
+  await writeFile(file, JSON.stringify({ action: 'delete', name: 'demo' }));
+  await assert.rejects(run('inspect', file), /Only deployment packages/);
+  assert.equal(await call('/'), 'v2');
+});
