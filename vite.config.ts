@@ -19,7 +19,7 @@ export default defineConfig({
   fmt: {
     singleQuote: true,
     printWidth: 110,
-    ignorePatterns: ['**/dist/**', 'examples/void/**', '**/package-lock.json', '**/fonts/**'],
+    ignorePatterns: ['**/dist/**', 'examples/void/**', '**/pnpm-lock.yaml', '**/fonts/**'],
   },
   lint: {
     extends: [cloudflare],

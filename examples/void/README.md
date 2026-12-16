@@ -16,7 +16,7 @@ vp install --frozen-lockfile
 env 'MYFLARE_SECRET_void-demo__DEMO_MARKER=example' node dist/cli.js serve
 ```
 
-In a second terminal, start at the repository root and deploy the example.
+The demo is a standalone pnpm project with its own `pnpm-lock.yaml`. In a second terminal, start at the repository root and install the demo’s dependencies separately before deploying.
 
 ```sh
 cd examples/void
@@ -29,7 +29,7 @@ node ../../dist/cli.js deploy . --void --host void.localhost
 
 Open [void.localhost:8787](http://void.localhost:8787). After editing the app, repeat the build and deploy commands. The `--void` flag reads the Worker and static assets from `.cloudflare/output/v1`.
 
-The demo has its own npm lockfile. If you prefer npm, use `npm ci`, `npm run check`, `npm run typecheck` and `npm run build`. Run `vp dev` for the Void development server.
+Run `vp dev` in `examples/void` for the Void development server.
 
 Installation runs `void prepare` and emits Worker declarations under `.void/`. Run `vp run typecheck` after changing routes to refresh these declarations. Worker, browser and configuration files use separate strict TypeScript projects so Cloudflare globals stay out of the browser. The [Myflare entrypoint](myflare.ts) adds the two facet classes when you deploy with `--void`.
 

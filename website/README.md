@@ -4,10 +4,10 @@
 
 ## Develop locally
 
-From the repository root, install dependencies and start the development server.
+From the repository root, install dependencies with the pinned pnpm version and start the development server.
 
 ```sh
-vp install
+vp install --frozen-lockfile
 vp dev
 ```
 

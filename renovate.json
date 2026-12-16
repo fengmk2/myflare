@@ -1,0 +1,19 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "ignorePaths": ["**/node_modules/**", "**/dist/**", "**/test/**"],
+  "automerge": false,
+  "packageRules": [
+    {
+      "groupName": "Vite+",
+      "matchPackageNames": ["vite-plus", "@voidzero-dev/vite-plus-core"]
+    },
+    {
+      "groupName": "Cloudflare runtime",
+      "matchPackageNames": ["workerd", "@cloudflare/workers-types"]
+    }
+  ],
+  "lockFileMaintenance": {
+    "enabled": true
+  }
+}

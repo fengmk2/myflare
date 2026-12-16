@@ -17,10 +17,10 @@ The [Myflare homepage](https://myflare.dev/) is a static site served by the same
 
 ## Install the CLI
 
-Use Node.js 24.11 or later on macOS or Linux. Start the local gateway in one terminal.
+Use Node.js 24.11 or later and [pnpm](https://pnpm.io/installation) on macOS or Linux. Start the local gateway in one terminal.
 
 ```sh
-npm install -g myflare
+pnpm add -g myflare
 myflare serve
 ```
 
@@ -50,7 +50,7 @@ export MYFLARE_ADMIN=https://admin.example.com
 node "$MF" setup
 node "$MF" login
 node "$MF" status --name weather
-npm run build
+pnpm run build
 node "$MF" plan . --void --name weather
 node "$MF" deploy . --void --name weather
 ```
@@ -361,7 +361,7 @@ Myflare runs trusted apps on one machine. It provides no multi-tenant security b
 
 ## Development
 
-Use [Vite+](https://viteplus.dev/guide/) for development. The root project and the standalone [Void demo](examples/void) each have an npm lockfile and use the [Cloudflare Oxlint preset for Vite+](https://github.com/cloudflare/oxlint-config#vite). Run the following commands from the repository root.
+Use [Vite+](https://viteplus.dev/guide/) for development. The root project and the standalone [Void demo](examples/void) both pin pnpm through `packageManager`, keep separate `pnpm-lock.yaml` files, and use the [Cloudflare Oxlint preset for Vite+](https://github.com/cloudflare/oxlint-config#vite). Run the following commands from the repository root.
 
 ```sh
 vp install --frozen-lockfile
@@ -383,6 +383,8 @@ vp run build
 Edit TypeScript source files and rebuild before deploying. The browser clients and Worker scripts are compiled to JavaScript in ignored `dist/` directories. The native example keeps its Python entry point to exercise Pyodide. To run the Void example independently, follow [its setup and checks](examples/void/README.md).
 
 The published CLI runs on Node.js without Vite+. The agent skill uses Node.js's built-in TypeScript support and can be copied without installing the repository's development dependencies.
+
+Renovate opens dependency update PRs for both projects and refreshes their lockfiles weekly. Review and merge these PRs manually. The [configuration](renovate.json) groups Vite+ with its Vite alias and workerd with the Workers types.
 
 ## License
 

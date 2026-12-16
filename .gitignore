@@ -15,5 +15,5 @@ coverage/
 .void/
 .void-wrangler.jsonc
 
-# Local npm packaging checks
+# Local packaging checks
 *.tgz

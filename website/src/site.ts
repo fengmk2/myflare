@@ -36,7 +36,7 @@ const examples = new Map<string, [string, string]>([
     'void',
     [
       '02 \u00a0 Build and deploy your Void app',
-      'npm run build\nmyflare deploy . --void --host demo.localhost',
+      'pnpm run build\nmyflare deploy . --void --host demo.localhost',
     ],
   ],
   [
