@@ -39,7 +39,7 @@ Install the [myflare-deploy skill](skills/myflare-deploy) from `fengmk2/myflare`
 
 > Use $myflare-deploy to build this Void app, deploy it as weather on my configured gateway, and verify /api/health.
 
-The skill sends a release over HTTPS through [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/cli-commands/). The build machine needs Node.js 24.11+, Git, npm and cloudflared on macOS, Linux or WSL. For large packages, use Myflare 0.7.0 or later with [HTTPS deployment enabled](#enable-https-deployment). SSH access is optional. To run the gateway from this repository, follow the [source installation steps](#run-the-counter-locally).
+The skill sends a release over HTTPS through [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/cli-commands/). The build machine needs Node.js 24.11+, Git, pnpm and cloudflared on macOS, Linux or WSL. For large packages, use Myflare 0.7.0 or later with [HTTPS deployment enabled](#enable-https-deployment). SSH access is optional. To run the gateway from this repository, follow the [source installation steps](#run-the-counter-locally).
 
 The skill has **no default server**. Supply your trusted HTTPS admin origin via `--admin`, `MYFLARE_ADMIN`, or a private one-line `~/.config/myflare/admin` file. Keep the value outside the project and remove any older `MYFLARE_SSH` setting. From your app's root, point `MF` at the installed helper.
 

@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isRecord } from './access.ts';
 
-const revision = 'c49933568234d00720f52e4d6d5bd3378a60f864';
+const revision = '491eed750ebdcb8d2345aaf82821c54c63f195ac';
 const checkout = resolve(
   process.env.MYFLARE_CLIENT_DIR ||
     join(process.env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'myflare-deploy', revision),
@@ -41,7 +41,7 @@ export function setup() {
       run('git', 'init', '--quiet');
       run('git', 'fetch', '--quiet', '--depth=1', 'https://github.com/fengmk2/myflare.git', revision);
       run('git', 'checkout', '--quiet', '--detach', revision);
-      run('npm', 'ci', '--include=dev', '--no-audit', '--no-fund');
+      run('pnpm', 'install', '--frozen-lockfile');
       verify(dir);
       renameSync(dir, checkout);
     } finally {
