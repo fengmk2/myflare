@@ -266,10 +266,46 @@ em {
   width: 104%;
   margin-left: -1%;
 }
-.diagram img {
+.diagram > svg {
   display: block;
   width: 100%;
   height: auto;
+  stroke: none;
+}
+#motion {
+  display: none;
+  position: absolute;
+  left: 4%;
+  bottom: 2%;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  color: var(--secondary);
+  border-radius: 50%;
+}
+#motion svg {
+  width: 32px;
+  height: 32px;
+  padding: 6px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  stroke-width: 2.5;
+}
+#motion:hover svg {
+  color: var(--ink);
+  border-color: currentColor;
+}
+#motion .play {
+  fill: currentColor;
+  stroke: none;
+}
+#motion .play,
+.paused #motion .pause {
+  display: none;
+}
+.paused #motion .play {
+  display: block;
 }
 .diagram::before,
 .diagram::after {
@@ -502,6 +538,124 @@ pre {
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  #motion:not([hidden]) {
+    display: grid;
+  }
+  .diagram.moving:not(.paused) {
+    --motion-state: running;
+  }
+  .diagram :is(.processor, .chip-shadow, .socket-light, .packet, .signals path, .activity rect) {
+    animation-duration: 4.8s;
+    animation-iteration-count: infinite;
+    animation-play-state: var(--motion-state, paused);
+  }
+  .diagram .processor,
+  .diagram .chip-shadow {
+    animation-timing-function: ease-in-out;
+  }
+  .diagram .processor {
+    animation-name: hover-chip;
+  }
+  .diagram .chip-shadow {
+    animation-name: socket-shadow;
+  }
+  .diagram .socket-light {
+    animation-name: receive;
+  }
+  .diagram .packet {
+    animation-name: transmit;
+    animation-timing-function: linear;
+    stroke-dasharray: 6 110;
+  }
+  .diagram .signals {
+    opacity: 1;
+  }
+  .diagram .signals path {
+    animation-name: uplink;
+    animation-timing-function: linear;
+    stroke-dasharray: 3 110;
+    opacity: 0;
+  }
+  .diagram .activity rect {
+    animation-name: activity;
+  }
+  .diagram :is(.signals, .activity) > :nth-child(2) {
+    animation-delay: 120ms;
+  }
+  .diagram :is(.signals, .activity) > :nth-child(3) {
+    animation-delay: 240ms;
+  }
+  .diagram .activity rect:nth-child(4) {
+    animation-delay: 360ms;
+  }
+  @keyframes hover-chip {
+    0%,
+    100% {
+      transform: translateY(9px);
+    }
+    50% {
+      transform: translateY(-10px);
+    }
+  }
+  @keyframes socket-shadow {
+    0%,
+    100% {
+      opacity: 0.64;
+    }
+    50% {
+      opacity: 0.28;
+    }
+  }
+  @keyframes transmit {
+    0% {
+      stroke-dashoffset: 8;
+      opacity: 0;
+    }
+    5%,
+    30% {
+      opacity: 1;
+    }
+    35%,
+    100% {
+      stroke-dashoffset: -102;
+      opacity: 0;
+    }
+  }
+  @keyframes activity {
+    30%,
+    64% {
+      fill: #51524b;
+    }
+    34%,
+    54% {
+      fill: #ffb947;
+    }
+  }
+  @keyframes receive {
+    32%,
+    73% {
+      opacity: 0;
+    }
+    45% {
+      opacity: 0.72;
+    }
+  }
+  @keyframes uplink {
+    0%,
+    36% {
+      stroke-dashoffset: 7;
+      opacity: 0;
+    }
+    39%,
+    51% {
+      opacity: 1;
+    }
+    56%,
+    100% {
+      stroke-dashoffset: -101;
+      opacity: 0;
+    }
+  }
   html {
     scroll-behavior: smooth;
   }

@@ -6,6 +6,21 @@ function requiredElement(selector: string) {
   return element;
 }
 
+const diagram = requiredElement('.diagram');
+const motion = requiredElement('#motion');
+motion.hidden = false;
+motion.addEventListener('click', () => {
+  const paused = diagram.classList.toggle('paused');
+  motion.setAttribute('aria-label', paused ? 'Play animation' : 'Pause animation');
+});
+if ('IntersectionObserver' in window) {
+  new IntersectionObserver(([entry]) => {
+    diagram.classList.toggle('moving', entry.isIntersecting);
+  }).observe(diagram);
+} else {
+  diagram.classList.add('moving');
+}
+
 const menu = requiredElement('#menu');
 const nav = requiredElement('#nav');
 

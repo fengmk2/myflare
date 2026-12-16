@@ -24,7 +24,7 @@
     <link rel="canonical" href="https://myflare.dev/" />
     <link rel="icon" href="/mark.svg?v=sun-m" type="image/svg+xml" />
     <link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="stylesheet" href="/site.css" />
+    <link rel="stylesheet" href="/site.css?v=motion" />
     <script type="module" src="/src/site.ts"></script>
   </head>
   <body id="top">
@@ -119,13 +119,13 @@
             </div>
           </div>
           <div class="diagram">
-            <img
-              src="/server.svg?v=sun-m"
-              width="600"
-              height="490"
-              fetchpriority="high"
-              alt="An orange Myflare processor hovering over a compact server."
-            />
+            <!-- MYFLARE_SERVER -->
+            <button id="motion" type="button" aria-label="Pause animation" hidden>
+              <svg viewBox="0 0 20 20" aria-hidden="true">
+                <path class="pause" d="M7 5v10M13 5v10" />
+                <path class="play" d="m6 4 10 6-10 6Z" />
+              </svg>
+            </button>
           </div>
         </div>
       </section>

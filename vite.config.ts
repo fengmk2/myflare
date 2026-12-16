@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { buildAssets } from './scripts/assets.ts';
 import cloudflare from '@cloudflare/oxlint-config/vite-plus';
 import { defineConfig } from 'vite-plus';
@@ -16,6 +17,16 @@ export const pack: PackUserConfig = {
 
 export default defineConfig({
   root: 'website',
+  plugins: [
+    {
+      name: 'myflare-server-illustration',
+      async transformIndexHtml(html) {
+        // Inline the drawing so the page can pause all its moving parts together.
+        const server = await readFile(new URL('./website/public/server.svg', import.meta.url), 'utf8');
+        return html.replace('<!-- MYFLARE_SERVER -->', () => server);
+      },
+    },
+  ],
   fmt: {
     singleQuote: true,
     printWidth: 110,

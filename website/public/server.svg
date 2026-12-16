@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 490" fill="none">
-<title>Myflare server and floating processor</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 490" fill="none" role="img">
+<title>An orange Myflare processor hovering over a compact server.</title>
 <defs>
   <linearGradient id="lid" x2=".64" y2=".9">
     <stop stop-color="#fffef6"/><stop offset=".46" stop-color="#fffef9"/><stop offset="1" stop-color="#e2dfd4"/>
@@ -45,7 +45,11 @@
   <filter id="shade" x="-45%" width="190%" y="-75%" height="250%"><feGaussianBlur stdDeviation="8"/></filter>
   <filter id="contact" x="-45%" width="190%" y="-75%" height="250%"><feGaussianBlur stdDeviation="3"/></filter>
   <path id="back-line" d="M424 188C510 149 582 200 580 239 579 294 506 311 448 322"/>
-  <path id="lead" d="M139 196C52 190-6 247 34 291 66 326 49 350 79 371 96 383 116 376 155 353"/>
+  <path id="lead" pathLength="100" d="M139 196C52 190-6 247 34 291 66 326 49 350 79 371 96 383 116 376 155 353"/>
+  <radialGradient id="socket-glow">
+    <stop stop-color="#ff9336" stop-opacity=".74"/>
+    <stop offset="1" stop-color="#ff6200" stop-opacity="0"/>
+  </radialGradient>
   <clipPath id="foreground"><path d="M0 312h169v90H0z"/></clipPath>
   <g id="bolt">
     <circle r="5.1" fill="#fffdf3" stroke="none" cy="1.5"/>
@@ -91,6 +95,7 @@
   <use href="#lead" stroke-width="15.8"/>
   <use href="#lead" stroke="url(#wire)" stroke-width="12"/>
   <use href="#lead" stroke="#ffb165" stroke-width="3.5" transform="translate(-1 -3)"/>
+  <use class="packet" href="#lead" stroke="#fff4bc" stroke-width="5" opacity="0"/>
   <use href="#pad" x="122" y="365"/>
   <use href="#pad" x="484" y="339"/>
   <use href="#pad" x="320" y="451"/>
@@ -185,7 +190,8 @@
     <path d="M69 156h112" stroke="#cdbf95" stroke-width="2" stroke-dasharray=".1 8"/>
     <path d="M69 164h112" stroke="#cdbf95" stroke-width="2" stroke-dasharray=".1 8"/>
     <path d="M69 172h112" stroke="#cdbf95" stroke-width="2" stroke-dasharray=".1 8"/>
-    <rect x="53" y="51" width="150" height="150" rx="8" fill="#000" opacity=".5" stroke="none" filter="url(#shade)"/>
+    <rect class="chip-shadow" x="53" y="51" width="150" height="150" rx="8" fill="#000" opacity=".5" stroke="none" filter="url(#shade)"/>
+    <circle class="socket-light" cx="125" cy="125" r="83" stroke="none" fill="url(#socket-glow)" opacity="0"/>
   </g>
   <!-- Front controls -->
   <g transform="matrix(1 .416 0 1 75 239)">
@@ -197,10 +203,12 @@
     <rect x="63" y="13" width="5.2" height="5.5" rx="1.4" stroke="none" fill="#b7ec84"/>
     <rect x="72" y="13" width="5.2" height="5.5" rx="1.4" stroke="none" fill="#b7ec84"/>
     <rect x="81" y="13" width="5.2" height="5.5" rx="1.4" stroke="none" fill="#ffa53e"/>
-    <rect x="90" y="13" width="5.2" height="5.5" rx="1.4" stroke="none" fill="#51524b"/>
-    <rect x="99" y="13" width="5.2" height="5.5" rx="1.4" stroke="none" fill="#51524b"/>
-    <rect x="108" y="13" width="5.2" height="5.5" rx="1.4" stroke="none" fill="#51524b"/>
-    <rect x="117" y="13" width="5.2" height="5.5" rx="1.4" stroke="none" fill="#51524b"/>
+    <g class="activity" stroke="none" fill="#51524b">
+      <rect x="90" y="13" width="5.2" height="5.5" rx="1.4"/>
+      <rect x="99" y="13" width="5.2" height="5.5" rx="1.4"/>
+      <rect x="108" y="13" width="5.2" height="5.5" rx="1.4"/>
+      <rect x="117" y="13" width="5.2" height="5.5" rx="1.4"/>
+    </g>
     <path d="M172 17h31" stroke-width="3" stroke="#545551"/>
     <path d="M172 19h31" stroke-width=".8" stroke="#fff"/>
     <rect x="27" y="40" width="102" height="47" rx="4" stroke="#191a1a" fill="#292b2b" stroke-width="1.7"/>
@@ -259,46 +267,54 @@
       <use href="#lead" stroke-width="15.8"/>
       <use href="#lead" stroke="url(#wire)" stroke-width="12"/>
       <use href="#lead" stroke="#ffb165" stroke-width="3.5" transform="translate(-1 -3)"/>
+      <use class="packet" href="#lead" stroke="#fff4bc" stroke-width="5" opacity="0"/>
     </g>
   </g>
   <!-- Suspended processor, pins and guides -->
-  <path d="M161 109v121M439 84v126M316 177v120" stroke="#fc6522" stroke-dasharray="4 6" stroke-width="1.7"/>
-  <use href="#pin" x="179" y="140"/>
-  <use href="#pin" x="190" y="144.58"/>
-  <use href="#pin" x="201" y="149.15"/>
-  <use href="#pin" x="212" y="153.73"/>
-  <use href="#pin" x="223" y="158.3"/>
-  <use href="#pin" x="234" y="162.88"/>
-  <use href="#pin" x="245" y="167.46"/>
-  <use href="#pin" x="256" y="172.03"/>
-  <use href="#pin" x="267" y="176.61"/>
-  <use href="#pin" x="278" y="181.18"/>
-  <use href="#pin" x="289" y="185.76"/>
-  <use href="#pin" x="300" y="190.34"/>
-  <use href="#pin" x="333" y="190"/>
-  <use href="#pin" x="341.6" y="184.2"/>
-  <use href="#pin" x="350.2" y="178.39"/>
-  <use href="#pin" x="358.8" y="172.59"/>
-  <use href="#pin" x="367.4" y="166.78"/>
-  <use href="#pin" x="376" y="160.98"/>
-  <use href="#pin" x="384.6" y="155.17"/>
-  <use href="#pin" x="393.2" y="149.37"/>
-  <use href="#pin" x="401.8" y="143.56"/>
-  <use href="#pin" x="410.4" y="137.76"/>
-  <use href="#pin" x="419" y="131.95"/>
-  <use href="#pin" x="427.6" y="126.15"/>
-  <g transform="translate(103.2 -55.22) scale(.656)"><path d="M85.39 238.29c0 3.9 3.3 7.93 9.61 10.55l210 87.36c11.05 4.59 27.16 3.49 36-2.48l168-113.4c3.84-2.6 5.61-5.57 5.61-8.57v48.78c0 3-1.77 5.97-5.61 8.57l-168 113.4c-8.84 5.97-24.95 7.07-36 2.48l-210-87.36c-6.31-2.62-9.61-6.65-9.61-10.55Z" fill="url(#metal)" stroke-width="3"/></g>
-  <g transform="translate(103.2 -55.22) scale(.656)"><path d="M85.39 238.29c0 3.9 3.3 7.93 9.61 10.55l210 87.36c11.05 4.59 27.16 3.49 36-2.48l168-113.4c3.84-2.6 5.61-5.57 5.61-8.57v41.16c0 3-1.77 5.97-5.61 8.57l-168 113.4c-8.84 5.97-24.95 7.07-36 2.48l-210-87.36c-6.31-2.62-9.61-6.65-9.61-10.55Z" fill="#17191a" stroke-width="2.8"/></g>
-  <g transform="translate(103.2 -55.22) scale(.656)"><path d="M85.39 236.77c0 3.9 3.3 7.93 9.61 10.55l210 87.36c11.05 4.59 27.16 3.49 36-2.48l168-113.4c3.84-2.6 5.61-5.57 5.61-8.57v36.59c0 3-1.77 5.97-5.61 8.57l-168 113.4c-8.84 5.97-24.95 7.07-36 2.48l-210-87.36c-6.31-2.62-9.61-6.65-9.61-10.55Z" fill="url(#edge)" stroke-width="2.7"/></g>
-  <g transform="translate(103.2 -55.22) scale(.656)"><path d="M85.39 236.77c0 3.9 3.3 7.93 9.61 10.55l210 87.36c11.05 4.59 27.16 3.49 36-2.48l168-113.4c3.84-2.6 5.61-5.57 5.61-8.57v36.59c0 3-1.77 5.97-5.61 8.57l-168 113.4c-8.84 5.97-24.95 7.07-36 2.48l-210-87.36c-6.31-2.62-9.61-6.65-9.61-10.55Z" fill="url(#screen)" opacity=".12" stroke="none"/></g>
-  <g transform="matrix(1 .416 -.8 .54 283.6 13)">
-    <rect width="164" height="164" rx="13.12" fill="url(#chip)" stroke-width="2.35"/>
-    <rect x="2.3" y="2.3" width="159.4" height="159.4" rx="11" stroke="#ffc687" stroke-width="1.65"/>
-    <circle cx="17" cy="147" r="3" fill="#cd460c" stroke="#ff9856" stroke-width="1"/>
-    <g transform="translate(26 26) scale(1.75)" stroke="none" fill="#fff7df">
-      <path d="M28 1H36V9H28ZM8 9 14 3 20.5 9.5 14.5 15.5ZM56 9 50 3 43.5 9.5 49.5 15.5Z"/>
-      <path d="M21 22a11 11 0 0 1 22 0L32 31Z"/>
-      <path d="M4 23H14L32 38L50 23H60V60H46V43L32 55L18 43V60H4Z"/>
+  <path d="M161 124v106M439 99v111M316 193v104" stroke="#fc6522" stroke-dasharray="4 6" stroke-width="1.7"/>
+  <g class="signals" stroke="#ff7b1a" stroke-width="5.5" opacity="0">
+    <path pathLength="100" d="M161 230V124"/>
+    <path pathLength="100" d="M316 297V193"/>
+    <path pathLength="100" d="M439 210V99"/>
+  </g>
+  <g class="processor">
+    <use href="#pin" x="179" y="140"/>
+    <use href="#pin" x="190" y="144.58"/>
+    <use href="#pin" x="201" y="149.15"/>
+    <use href="#pin" x="212" y="153.73"/>
+    <use href="#pin" x="223" y="158.3"/>
+    <use href="#pin" x="234" y="162.88"/>
+    <use href="#pin" x="245" y="167.46"/>
+    <use href="#pin" x="256" y="172.03"/>
+    <use href="#pin" x="267" y="176.61"/>
+    <use href="#pin" x="278" y="181.18"/>
+    <use href="#pin" x="289" y="185.76"/>
+    <use href="#pin" x="300" y="190.34"/>
+    <use href="#pin" x="333" y="190"/>
+    <use href="#pin" x="341.6" y="184.2"/>
+    <use href="#pin" x="350.2" y="178.39"/>
+    <use href="#pin" x="358.8" y="172.59"/>
+    <use href="#pin" x="367.4" y="166.78"/>
+    <use href="#pin" x="376" y="160.98"/>
+    <use href="#pin" x="384.6" y="155.17"/>
+    <use href="#pin" x="393.2" y="149.37"/>
+    <use href="#pin" x="401.8" y="143.56"/>
+    <use href="#pin" x="410.4" y="137.76"/>
+    <use href="#pin" x="419" y="131.95"/>
+    <use href="#pin" x="427.6" y="126.15"/>
+    <g transform="translate(103.2 -55.22) scale(.656)"><path d="M85.39 238.29c0 3.9 3.3 7.93 9.61 10.55l210 87.36c11.05 4.59 27.16 3.49 36-2.48l168-113.4c3.84-2.6 5.61-5.57 5.61-8.57v48.78c0 3-1.77 5.97-5.61 8.57l-168 113.4c-8.84 5.97-24.95 7.07-36 2.48l-210-87.36c-6.31-2.62-9.61-6.65-9.61-10.55Z" fill="url(#metal)" stroke-width="3"/></g>
+    <g transform="translate(103.2 -55.22) scale(.656)"><path d="M85.39 238.29c0 3.9 3.3 7.93 9.61 10.55l210 87.36c11.05 4.59 27.16 3.49 36-2.48l168-113.4c3.84-2.6 5.61-5.57 5.61-8.57v41.16c0 3-1.77 5.97-5.61 8.57l-168 113.4c-8.84 5.97-24.95 7.07-36 2.48l-210-87.36c-6.31-2.62-9.61-6.65-9.61-10.55Z" fill="#17191a" stroke-width="2.8"/></g>
+    <g transform="translate(103.2 -55.22) scale(.656)"><path d="M85.39 236.77c0 3.9 3.3 7.93 9.61 10.55l210 87.36c11.05 4.59 27.16 3.49 36-2.48l168-113.4c3.84-2.6 5.61-5.57 5.61-8.57v36.59c0 3-1.77 5.97-5.61 8.57l-168 113.4c-8.84 5.97-24.95 7.07-36 2.48l-210-87.36c-6.31-2.62-9.61-6.65-9.61-10.55Z" fill="url(#edge)" stroke-width="2.7"/></g>
+    <g transform="translate(103.2 -55.22) scale(.656)"><path d="M85.39 236.77c0 3.9 3.3 7.93 9.61 10.55l210 87.36c11.05 4.59 27.16 3.49 36-2.48l168-113.4c3.84-2.6 5.61-5.57 5.61-8.57v36.59c0 3-1.77 5.97-5.61 8.57l-168 113.4c-8.84 5.97-24.95 7.07-36 2.48l-210-87.36c-6.31-2.62-9.61-6.65-9.61-10.55Z" fill="url(#screen)" opacity=".12" stroke="none"/></g>
+    <g transform="matrix(1 .416 -.8 .54 283.6 13)">
+      <rect width="164" height="164" rx="13.12" fill="url(#chip)" stroke-width="2.35"/>
+      <rect x="2.3" y="2.3" width="159.4" height="159.4" rx="11" stroke="#ffc687" stroke-width="1.65"/>
+      <circle cx="17" cy="147" r="3" fill="#cd460c" stroke="#ff9856" stroke-width="1"/>
+      <g transform="translate(26 26) scale(1.75)" stroke="none" fill="#fff7df">
+        <path d="M28 1H36V9H28ZM8 9 14 3 20.5 9.5 14.5 15.5ZM56 9 50 3 43.5 9.5 49.5 15.5Z"/>
+        <path d="M21 22a11 11 0 0 1 22 0L32 31Z"/>
+        <path d="M4 23H14L32 38L50 23H60V60H46V43L32 55L18 43V60H4Z"/>
+      </g>
     </g>
   </g>
 </g>
