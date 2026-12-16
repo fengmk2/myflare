@@ -1,12 +1,17 @@
 import { defineHandler } from 'void';
 import { readBody } from './_input';
 
-export const POST = defineHandler(async c => {
+export const POST = defineHandler(async (c) => {
   const body = await readBody(c.req.raw, 'application/json');
-  if (body instanceof Response) return body;
+  if (typeof body !== 'string') {
+    return body;
+  }
   let message: unknown;
   try {
-    message = JSON.parse(body)?.message;
+    const parsed: unknown = JSON.parse(body);
+    if (typeof parsed === 'object' && parsed !== null && 'message' in parsed) {
+      message = parsed.message;
+    }
   } catch {
     return c.json({ error: 'Invalid JSON' }, 400);
   }

@@ -1,6 +1,6 @@
 {
   "name": "counter",
-  "main": "index.js",
+  "main": "dist/index.js",
   "no_bundle": true,
   "compatibility_date": "2026-10-01",
   "exports": {

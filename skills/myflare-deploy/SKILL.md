@@ -5,7 +5,7 @@ description: Deploy or update trusted Void apps, Cloudflare Workers and static s
 
 # Myflare Deploy
 
-Run the bundled helper from the project directory. Set `MF` to the absolute path of `scripts/myflare.mjs` in this skill. Only `deploy` and `apply` publish.
+Run the bundled helper from the project directory. Set `MF` to the absolute path of `scripts/myflare.ts` in this skill. Node.js runs the TypeScript scripts directly without a build step. Only `deploy` and `apply` publish.
 
 ## Choose the gateway and sign in
 

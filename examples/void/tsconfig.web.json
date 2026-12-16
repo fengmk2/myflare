@@ -1,7 +1,13 @@
 {
   "compilerOptions": {
-    "target": "ES2024", "module": "ESNext", "moduleResolution": "bundler",
-    "types": ["vite/client"], "skipLibCheck": true, "strict": true, "noEmit": true,
+    "target": "ES2024",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "types": ["vite/client"],
+    "skipLibCheck": true,
+    "strict": true,
+    "noEmit": true,
+    "disableSourceOfProjectReferenceRedirect": true,
     "tsBuildInfoFile": "./.void/browser.tsbuildinfo",
     "paths": { "void/routes": ["./.void/routes.d.ts"] }
   },

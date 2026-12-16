@@ -8,11 +8,11 @@ Run Workers, Void apps and persistent services on your Mac or Linux server. Myfl
 
 The [Myflare homepage](https://myflare.dev/) is a static site served by the same self-hosted gateway as these apps. Each hostname routes to a separate workerd process.
 
-| App | Try it | Source |
-| --- | --- | --- |
-| [Void compatibility lab](https://void-demo.myflare.dev/) | Choose **D1 database** to read a migrated SQLite row, or **Run all** to try the supported features. The **Unsupported** tab explains the remaining gaps. | [Void app](examples/void) |
-| [Shared counter](https://counter.myflare.dev/) | Open two windows. Click **Increment** in one and watch both update over WebSockets. The Durable Object stores the count in SQLite. | [Worker](examples/counter) |
-| [fengmk2’s blog](https://fengmk2.myflare.dev/) | Browse the blog on its own Myflare subdomain. | — |
+| App                                                                             | Try it                                                                                                                                                                     | Source                             |
+| ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| [Void compatibility lab](https://void-demo.myflare.dev/)                        | Choose **D1 database** to read a migrated SQLite row, or **Run all** to try the supported features. The **Unsupported** tab explains the remaining gaps.                   | [Void app](examples/void)          |
+| [Shared counter](https://counter.myflare.dev/)                                  | Open two windows. Click **Increment** in one and watch both update over WebSockets. The Durable Object stores the count in SQLite.                                         | [Worker](examples/counter)         |
+| [fengmk2’s blog](https://fengmk2.myflare.dev/)                                  | Browse the blog on its own Myflare subdomain.                                                                                                                              | —                                  |
 | [Native workerd lab](https://native-lab.myflare.dev/api/services/worker-loader) | Inspect a dynamic Worker’s JSON response, then [run the Python example](https://native-lab.myflare.dev/api/services/python) to see a SHA-256 digest computed with Pyodide. | [Native services](examples/native) |
 
 ## Install the CLI
@@ -44,7 +44,7 @@ The skill sends a release over HTTPS through [Cloudflare Access](https://develop
 The skill has **no default server**. Supply your trusted HTTPS admin origin via `--admin`, `MYFLARE_ADMIN`, or a private one-line `~/.config/myflare/admin` file. Keep the value outside the project and remove any older `MYFLARE_SSH` setting. From your app's root, point `MF` at the installed helper.
 
 ```sh
-MF="$HOME/.codex/skills/myflare-deploy/scripts/myflare.mjs"
+MF="$HOME/.codex/skills/myflare-deploy/scripts/myflare.ts"
 # Replace this example in your own shell.
 export MYFLARE_ADMIN=https://admin.example.com
 node "$MF" setup
@@ -61,13 +61,13 @@ To publish from the browser, run `node "$MF" pack . --void --name weather --out 
 
 ## Run the counter locally
 
-Install Node.js 24.11 or later and npm. Clone the repository and start the gateway in one terminal. `npm ci` also builds the CLI.
+Install [Vite+](https://viteplus.dev/guide/) and use Node.js 24.11 or later on macOS or Linux. Clone the repository and start the gateway in one terminal. The install step builds the CLI and the bundled examples.
 
 ```sh
 git clone https://github.com/fengmk2/myflare.git
 cd myflare
-npm ci
-npm start
+vp install --frozen-lockfile
+vp run start
 ```
 
 In a second terminal, run these commands from the same checkout.
@@ -104,13 +104,13 @@ Myflare bundles JavaScript and TypeScript with esbuild. The gateway owns hostnam
 
 Myflare uses [workerd's native services](https://workerd.dev/docs/cloudflare-compat/#services) with `--experimental` on one machine. Experimental APIs can change when upgrading workerd. Data is scoped to the app name. Deploying an existing Cloudflare binding creates or opens a **local** resource. It never copies production data from Cloudflare.
 
-| Feature | How to deploy |
-| --- | --- |
-| Workers, WebSockets, Durable Objects and facets | Use a Wrangler or Void build with local classes. Facets run inside a parent Durable Object. |
-| D1, KV, R2 and static assets | Declare `d1_databases`, `kv_namespaces`, `r2_buckets` or `assets`, or let Void generate them. |
-| Cron, Queues and Workflows | Use `triggers.crons`, `queues` and `workflows`. Producers and consumers share an app. |
-| Rate limiting, Secrets Store, Cache API | Use `ratelimits`, `secrets_store_secrets` or `caches.default`. Limits reset on restart. The cache is local to the app. |
-| Dynamic Workers, Python and service bindings | Deploy a [native workerd config](examples/native/config.capnp) with an HTTP socket named `http`. |
+| Feature                                         | How to deploy                                                                                                          |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Workers, WebSockets, Durable Objects and facets | Use a Wrangler or Void build with local classes. Facets run inside a parent Durable Object.                            |
+| D1, KV, R2 and static assets                    | Declare `d1_databases`, `kv_namespaces`, `r2_buckets` or `assets`, or let Void generate them.                          |
+| Cron, Queues and Workflows                      | Use `triggers.crons`, `queues` and `workflows`. Producers and consumers share an app.                                  |
+| Rate limiting, Secrets Store, Cache API         | Use `ratelimits`, `secrets_store_secrets` or `caches.default`. Limits reset on restart. The cache is local to the app. |
+| Dynamic Workers, Python and service bindings    | Deploy a [native workerd config](examples/native/config.capnp) with an HTTP socket named `http`.                       |
 
 For the native example, run the following from the repository root.
 
@@ -134,9 +134,7 @@ Declare the binding in Wrangler configuration or in the optional Void overlay.
 
 ```json
 {
-  "secrets_store_secrets": [
-    { "binding": "DEMO_SECRET", "store_id": "local", "secret_name": "demo-marker" }
-  ]
+  "secrets_store_secrets": [{ "binding": "DEMO_SECRET", "store_id": "local", "secret_name": "demo-marker" }]
 }
 ```
 
@@ -151,7 +149,7 @@ env 'MYFLARE_SECRET_void-demo__DEMO_MARKER=example' node dist/cli.js serve
 Start the gateway with a base domain to give each new app its own hostname.
 
 ```sh
-MYFLARE_DOMAIN=example.com npm start
+MYFLARE_DOMAIN=example.com vp run start
 ```
 
 From a second terminal, deploy a new app named `hello`.
@@ -167,14 +165,14 @@ Myflare registers routes locally. For public HTTPS, set up [wildcard DNS and tun
 
 ## Deploy a Void app
 
-Keep the default Cloudflare target and run the app's normal production build. Myflare reads the [Cloudflare build output](https://void.cloud/guide/deployment) in `.cloudflare/output/v1` using Cloudflare's build output reader. The [example](https://github.com/fengmk2/myflare/tree/main/examples/void) uses Void 1.14.0 and Vite 8.4.2. Use Node.js 24.22+ on the 24.x line or 26.12+ for the Void build.
+Keep the default Cloudflare target and run the app's normal production build. Myflare reads the [Cloudflare build output](https://void.cloud/guide/deployment) in `.cloudflare/output/v1` using Cloudflare's build output reader. The [example](https://github.com/fengmk2/myflare/tree/main/examples/void) uses Void 1.14.0 and Vite+ 1.11.0. Use Node.js 24.22+ on the 24.x line or 26.12+ for the Void build.
 
 Start the gateway with the demo marker shown above, then run these commands from the repository root.
 
 ```sh
 cd examples/void
-npm install
-npm run build
+vp install --frozen-lockfile
+vp build
 node ../../dist/cli.js deploy . --void --host void.localhost
 curl -H 'Host: void.localhost' http://127.0.0.1:8787/api/hello
 ```
@@ -245,10 +243,10 @@ export MYFLARE_DOMAIN=example.com
 
 The administrator can deploy to **any app on this gateway**. Access enforces the Cloudflare account membership policy. Myflare verifies the signed application token and requires the configured user email on each request. Browser uploads use the same-origin Access session. The skill obtains an application token from cloudflared and sends it in `CF-Access-Token` over HTTPS. Local dashboard links and service tokens cannot authorize deployments.
 
-| Request | Behavior |
-| --- | --- |
-| `GET /api/apps` | Lists apps, current routes and the default domain. Only an authorized publisher sees `deployEnabled: true`, `maxDeploymentBytes` and `chunkBytes`. |
-| `POST /api/deploy` | Send a single JSON package or sequential binary chunks. Set `X-Myflare-Deploy: create` or `X-Myflare-Deploy: update` on every request. |
+| Request            | Behavior                                                                                                                                           |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/apps`    | Lists apps, current routes and the default domain. Only an authorized publisher sees `deployEnabled: true`, `maxDeploymentBytes` and `chunkBytes`. |
+| `POST /api/deploy` | Send a single JSON package or sequential binary chunks. Set `X-Myflare-Deploy: create` or `X-Myflare-Deploy: update` on every request.             |
 
 A successful deployment returns HTTP 200 with `name`, `host`, `url`, `status` and the uploaded bytes' `sha256`. The gateway checks app and hostname conflicts before activation. Creating an existing app, updating a missing app or moving an existing hostname returns 409. A package over the size limit returns 413. Activation failures return 422. Check app status and the public route before retrying a request with an uncertain outcome. Committed database migrations survive a code rollback.
 
@@ -262,12 +260,12 @@ Update the whole skill folder and rerun `node "$MF" setup` to install the matchi
 
 For a custom client, upload the original bytes in order without splitting or re-encoding JSON text. Use the `chunkBytes` advertised by the gateway as the maximum size per part. Every chunk needs its own valid Cloudflare Access authentication and the same deployment mode.
 
-| Header | Value |
-| --- | --- |
-| `Content-Type` | `application/octet-stream` |
-| `X-Myflare-Upload` | One random UUID v4 per upload |
-| `X-Myflare-SHA256` | Lowercase hex SHA-256 of the complete package |
-| `X-Myflare-Range` | `bytes START-END/TOTAL` with zero-based, inclusive byte offsets |
+| Header             | Value                                                           |
+| ------------------ | --------------------------------------------------------------- |
+| `Content-Type`     | `application/octet-stream`                                      |
+| `X-Myflare-Upload` | One random UUID v4 per upload                                   |
+| `X-Myflare-SHA256` | Lowercase hex SHA-256 of the complete package                   |
+| `X-Myflare-Range`  | `bytes START-END/TOTAL` with zero-based, inclusive byte offsets |
 
 Each intermediate HTTP 200 confirms the cumulative `received` byte count and `total`. The gateway verifies the complete digest before activating anything. Only the final response contains a deployment receipt. Up to two unfinished uploads can be held in memory. Inactive uploads expire after five minutes and are lost on restart. A conflicting range returns 409 and a busy gateway returns 429. If a connection fails, check the current app before starting a new upload with a fresh UUID.
 
@@ -292,14 +290,14 @@ Keep the gateway account, login session, data directory and service configuratio
 
 Run each command from the repository root while the gateway is running.
 
-| Command | Effect |
-| --- | --- |
-| `node dist/cli.js list` | List deployed apps and their hostnames. |
-| `node dist/cli.js logs counter` | Show the tail of the app log. |
-| `node dist/cli.js route counter --host counter.example.com --keep-old-host` | Change the primary hostname and keep the old address as an alias. |
-| `node dist/cli.js restart counter` | Restart the app with its current release. |
-| `node dist/cli.js rollback counter` | Swap the current and previous code releases. State and database schemas stay at their current version. |
-| `node dist/cli.js delete counter` | Stop the app and remove its primary hostname and aliases. Stored app data remains on disk. |
+| Command                                                                     | Effect                                                                                                 |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `node dist/cli.js list`                                                     | List deployed apps and their hostnames.                                                                |
+| `node dist/cli.js logs counter`                                             | Show the tail of the app log.                                                                          |
+| `node dist/cli.js route counter --host counter.example.com --keep-old-host` | Change the primary hostname and keep the old address as an alias.                                      |
+| `node dist/cli.js restart counter`                                          | Restart the app with its current release.                                                              |
+| `node dist/cli.js rollback counter`                                         | Swap the current and previous code releases. State and database schemas stay at their current version. |
+| `node dist/cli.js delete counter`                                           | Stop the app and remove its primary hostname and aliases. Stored app data remains on disk.             |
 
 Myflare keeps its SQLite registry, app data and private administration socket in `~/.local/share/myflare`. Set `MYFLARE_HOME` to the same absolute path in both terminals to choose another directory. The public app listener only routes to Workers. The CLI uses the local Unix socket. The Access-protected dashboard uses a separate listener.
 
@@ -341,8 +339,8 @@ For each additional app, add its hostname above the final 404 rule, point its DN
 To publish new apps automatically, add a [wildcard ingress rule](https://developers.cloudflare.com/tunnel/features/locally-managed-tunnels/configuration-file/#wildcards) before the final 404 rule in `~/.cloudflared/myflare.yml`.
 
 ```yaml
-  - hostname: "*.example.com"
-    service: http://127.0.0.1:8787
+- hostname: '*.example.com'
+  service: http://127.0.0.1:8787
 ```
 
 In Cloudflare DNS, create a proxied wildcard CNAME with name `*` and target `<UUID>.cfargotunnel.com`. Use the UUID from the same tunnel. Validate the configuration and restart `cloudflared`. With `MYFLARE_DOMAIN=example.com` on the gateway, each new app can now use `https://<app>.example.com` without another DNS change. Unassigned hostnames return 404.
@@ -361,7 +359,30 @@ On an Access-protected gateway, add `--access "$MYFLARE_ADMIN"` after signing in
 
 Myflare runs trusted apps on one machine. It provides no multi-tenant security boundary or cluster failover. See the [workerd security model](https://workerd.dev/docs/security/) before deploying third-party code.
 
-Run `npm test` to build and test the project.
+## Development
+
+Use [Vite+](https://viteplus.dev/guide/) for development. The root project and the standalone [Void demo](examples/void) each have an npm lockfile and use the [Cloudflare Oxlint preset for Vite+](https://github.com/cloudflare/oxlint-config#vite). Run the following commands from the repository root.
+
+```sh
+vp install --frozen-lockfile
+vp check
+vp run typecheck
+vp test run
+vp run build
+```
+
+| Command               | Purpose                                                                                                           |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `vp check`            | Check formatting, lint rules and TypeScript diagnostics. Use `vp fmt` to format and `vp lint` to run only Oxlint. |
+| `vp test run`         | Build the CLI and run the Vitest integration suite against real workerd processes.                                |
+| `vp pack`             | Build the CLI, dashboard, migration runner, counter and native example.                                           |
+| `vp dev` / `vp build` | Preview or build the [website](website).                                                                          |
+| `vp run build`        | Build the CLI and the website together.                                                                           |
+| `vp pm pack`          | Create a local npm tarball for installation tests.                                                                |
+
+Edit TypeScript source files and rebuild before deploying. The browser clients and Worker scripts are compiled to JavaScript in ignored `dist/` directories. The native example keeps its Python entry point to exercise Pyodide. To run the Void example independently, follow [its setup and checks](examples/void/README.md).
+
+The published CLI runs on Node.js without Vite+. The agent skill uses Node.js's built-in TypeScript support and can be copied without installing the repository's development dependencies.
 
 ## License
 

@@ -8,13 +8,15 @@ interface Totals {
   sockets: number;
   lastRequestAt: number | null;
   totalMs: number;
-  buckets: { minute: number; count: number }[];
+  buckets: Array<{ minute: number; count: number }>;
 }
 
 function record(totals: Totals, status: number, elapsedMs: number) {
   const now = Date.now();
   totals.requests++;
-  if (status >= 500 && status < 600) totals.errors++;
+  if (status >= 500 && status < 600) {
+    totals.errors++;
+  }
   totals.totalMs += elapsedMs;
   totals.lastRequestAt = now;
 
@@ -22,8 +24,11 @@ function record(totals: Totals, status: number, elapsedMs: number) {
   const minute = Math.floor(now / 60_000);
   const index = minute % windowSize;
   const bucket = totals.buckets[index];
-  if (bucket?.minute === minute) bucket.count++;
-  else totals.buckets[index] = { minute, count: 1 };
+  if (bucket?.minute === minute) {
+    bucket.count++;
+  } else {
+    totals.buckets[index] = { minute, count: 1 };
+  }
 }
 
 export class GatewayMetrics {
@@ -32,7 +37,12 @@ export class GatewayMetrics {
   begin(host: string) {
     // Capture this registration so a late response can't update a reused hostname.
     const totals: Totals = this.#hosts.get(host) ?? {
-      requests: 0, errors: 0, sockets: 0, lastRequestAt: null, totalMs: 0, buckets: [],
+      requests: 0,
+      errors: 0,
+      sockets: 0,
+      lastRequestAt: null,
+      totalMs: 0,
+      buckets: [],
     };
     this.#hosts.set(host, totals);
     const start = performance.now();
@@ -42,7 +52,9 @@ export class GatewayMetrics {
       if (status === 101 && response.socket) {
         record(totals, status, elapsedMs);
         totals.sockets++;
-        response.socket.once('close', () => { totals.sockets--; });
+        response.socket.once('close', () => {
+          totals.sockets--;
+        });
       } else {
         // A streaming response may be aborted long after its headers were sent.
         response.once('finish', () => record(totals, status, elapsedMs));

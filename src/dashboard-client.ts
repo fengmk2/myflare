@@ -1,0 +1,713 @@
+import type { GatewayMetrics } from './metrics.ts';
+
+interface App extends ReturnType<GatewayMetrics['snapshot']> {
+  name: string;
+  host: string;
+  url: string;
+  status: 'running' | 'stopped';
+  rollback: boolean;
+  pid: number | null;
+  startedAt: number | null;
+}
+
+interface Snapshot {
+  apps: Array<App>;
+  now: number;
+  startedAt: number;
+  port: number;
+  domain?: string;
+  deployEnabled?: boolean;
+  maxDeploymentBytes?: number;
+  chunkBytes?: number;
+}
+
+interface Release {
+  name: string;
+  target?: string;
+  bytes: ArrayBuffer;
+  sha256: string;
+  mode: 'create' | 'update';
+}
+
+// Only called on values returned by JSON.parse or Response.json.
+type Json = string | number | boolean | null | Array<Json> | JsonObject;
+interface JsonObject {
+  [key: string]: Json | undefined;
+}
+
+function isRecord(value: unknown): value is JsonObject {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isApp(value: unknown): value is App {
+  return (
+    isRecord(value) &&
+    typeof value.name === 'string' &&
+    typeof value.host === 'string' &&
+    typeof value.url === 'string' &&
+    (value.status === 'running' || value.status === 'stopped') &&
+    typeof value.rollback === 'boolean' &&
+    (value.pid === null || typeof value.pid === 'number') &&
+    (value.startedAt === null || typeof value.startedAt === 'number') &&
+    (value.lastRequestAt === null || typeof value.lastRequestAt === 'number') &&
+    (value.avgMs === null || typeof value.avgMs === 'number') &&
+    typeof value.requests === 'number' &&
+    typeof value.sockets === 'number' &&
+    typeof value.errors === 'number' &&
+    Array.isArray(value.minutes) &&
+    value.minutes.length === 30 &&
+    value.minutes.every((n) => typeof n === 'number')
+  );
+}
+
+function isSnapshot(value: unknown): value is Snapshot {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.apps) &&
+    value.apps.every(isApp) &&
+    typeof value.now === 'number' &&
+    typeof value.startedAt === 'number' &&
+    typeof value.port === 'number' &&
+    (value.domain === undefined || typeof value.domain === 'string') &&
+    (value.deployEnabled === undefined || typeof value.deployEnabled === 'boolean') &&
+    (value.maxDeploymentBytes === undefined || typeof value.maxDeploymentBytes === 'number') &&
+    (value.chunkBytes === undefined || typeof value.chunkBytes === 'number')
+  );
+}
+
+function isLogs(value: unknown): value is { logs: string } {
+  return isRecord(value) && typeof value.logs === 'string';
+}
+
+function $<T extends HTMLElement = HTMLElement>(selector: string) {
+  const found = document.querySelector<T>(selector);
+  if (!found) {
+    throw new Error('Missing element ' + selector);
+  }
+  return found;
+}
+
+const local = location.hostname === '127.0.0.1';
+let token: string | null = null;
+if (local) {
+  token = location.hash.slice(1) || sessionStorage.getItem('myflare');
+  if (token) {
+    sessionStorage.setItem('myflare', token);
+  }
+  history.replaceState(null, '', '/');
+}
+let data: Snapshot | undefined;
+let selected: string | undefined;
+let refreshing = false;
+let auto = true;
+let range = 30;
+let logsRequest: Promise<{ logs: string }> | undefined;
+const count = (n: number) => n.toLocaleString('en-US');
+const clock = (ms: number) =>
+  new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+
+const latency = (app: App) => (app.avgMs === null ? '—' : app.avgMs.toFixed(1) + ' ms');
+const appStatus = (app: App) => (app.status === 'running' ? 'Running' : 'Stopped');
+const drawer = $<HTMLDialogElement>('#details');
+const upload = $<HTMLDialogElement>('#upload');
+const pack = $<HTMLInputElement>('#package');
+const publish = $<HTMLButtonElement>('#publish');
+const confirmUpdate = $<HTMLInputElement>('#confirm');
+let release: Release | undefined;
+let uploading = false;
+function duration(start: number | null) {
+  if (!data || !start) {
+    return '—';
+  }
+  const sec = Math.max(0, Math.floor((data.now - start) / 1000));
+  if (sec < 60) {
+    return sec + 's';
+  }
+  if (sec < 3600) {
+    return Math.floor(sec / 60) + 'm ' + (sec % 60) + 's';
+  }
+  if (sec < 86_400) {
+    return Math.floor(sec / 3600) + 'h ' + (Math.floor(sec / 60) % 60) + 'm';
+  }
+  return Math.floor(sec / 86_400) + 'd ' + (Math.floor(sec / 3600) % 24) + 'h';
+}
+function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, cls?: string) {
+  const el = document.createElement(tag);
+  if (text !== undefined) {
+    el.textContent = text;
+  }
+  if (cls) {
+    el.className = cls;
+  }
+  return el;
+}
+function icon(id: string) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  const use = document.createElementNS(ns, 'use');
+  use.setAttribute('href', '#' + id);
+  svg.setAttribute('aria-hidden', 'true');
+  svg.append(use);
+  return svg;
+}
+function connection(text: string, cls: string) {
+  $('#connection').textContent = text;
+  $('#connection').className = 'status ' + cls;
+}
+function signIn() {
+  auto = false;
+  if (drawer.open) {
+    drawer.close();
+  }
+  if (upload.open) {
+    upload.close();
+  }
+  data = undefined;
+  $<HTMLTableSectionElement>('tbody').replaceChildren();
+  $('#logs').textContent = '';
+  $('#content').hidden = $('#warning').hidden = true;
+  $('#login').hidden = false;
+  connection('Signed out', '');
+  if (local) {
+    sessionStorage.removeItem('myflare');
+  } else {
+    $('#command').hidden = true;
+    $('#instructions').textContent = 'Sign in with your authorized Cloudflare account to continue.';
+    $('#sign-in').hidden = false;
+    $('#sign-in').onclick = () => location.reload();
+  }
+}
+async function api<T>(path: string, validate: (value: unknown) => value is T): Promise<T> {
+  const res = await fetch(path, {
+    headers: local ? { Authorization: 'Bearer ' + token } : {},
+    redirect: 'manual',
+    cache: 'no-store',
+    signal: AbortSignal.timeout(8000),
+  });
+  if (res.status === 401 || res.status === 403 || res.type === 'opaqueredirect') {
+    signIn();
+    throw new Error('Authorization needed');
+  }
+  if (!res.ok) {
+    throw new Error('Could not read dashboard data');
+  }
+  const json: unknown = await res.json();
+  if (!validate(json)) {
+    throw new Error('Unexpected dashboard data');
+  }
+  return json;
+}
+function plot() {
+  if (!data) {
+    return;
+  }
+  const { apps, now } = data;
+  const chart = $('#plot');
+  const totals = Array.from({ length: range }, (_, i) =>
+    apps.reduce((n, a) => n + a.minutes[i + 30 - range], 0),
+  );
+  const max = Math.max(...totals);
+  const scale = Math.max(1, Math.pow(10, Math.floor(Math.log10(max || 1)) - 1));
+  const step = Math.max(1, Math.ceil(max / (3 * scale)) * scale);
+  const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
+  chart.replaceChildren();
+  for (let i = 0; i <= 3; i++) {
+    const line = element('div', undefined, 'gridline');
+    line.style.bottom = (i * 100) / 3 + '%';
+    line.append(element('span', compact.format(i * step)));
+    chart.append(line);
+  }
+  const bars = element('div', undefined, 'bars');
+  const tick = matchMedia('(max-width:540px)').matches ? 2 : 4;
+  const labels = new Set(Array.from({ length: tick + 1 }, (_, i) => Math.round((i * (range - 1)) / tick)));
+  totals.forEach((n, i) => {
+    const time = clock(now - (range - 1 - i) * 60_000);
+    const bar = element('div', undefined, 'bucket');
+    bar.setAttribute('role', 'img');
+    bar.setAttribute('aria-label', time + ' · ' + count(n) + (n === 1 ? ' request' : ' requests'));
+    const fill = element('i');
+    fill.style.height = (n * 100) / (step * 3) + '%';
+    bar.append(fill);
+    if (labels.has(i)) {
+      bar.append(element('span', i === range - 1 ? 'Now' : time));
+    }
+    bars.append(bar);
+  });
+  chart.append(bars);
+  if (!max) {
+    const message = element('p', 'No requests in the last ' + range + ' minutes');
+    message.id = 'quiet';
+    chart.append(message);
+  }
+}
+function table() {
+  if (!data) {
+    return;
+  }
+  const term = $<HTMLInputElement>('#search').value.trim().toLowerCase();
+  const filter = $<HTMLSelectElement>('#status').value;
+  const items = data.apps.filter(
+    (app) => (!filter || app.status === filter) && (app.name.includes(term) || app.host.includes(term)),
+  );
+  const previousFocus = document.activeElement?.getAttribute('data-app');
+  const body = $<HTMLTableSectionElement>('tbody');
+  body.replaceChildren();
+  $('#total').textContent = String(items.length);
+  $('#empty').hidden = !!items.length;
+  $('#empty').textContent = data.apps.length
+    ? 'No applications match your filters.'
+    : 'Deploy your first Worker with myflare deploy.';
+  for (const app of items) {
+    const row = body.insertRow();
+    const name = element('button', app.name);
+    name.dataset.app = app.name;
+    name.setAttribute('aria-label', 'View ' + app.name + ' details and logs');
+    const tile = element('span', undefined, 'tile');
+    tile.append(icon('box'));
+    const link = element('a', app.host);
+    link.append(icon('out'));
+    link.href = app.url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    const info = element('div');
+    info.append(name, link);
+    const first = element('div', undefined, 'app');
+    first.append(tile, info);
+    row.insertCell().append(first);
+    row.insertCell().append(element('span', appStatus(app), 'status ' + app.status));
+    const values = [
+      duration(app.startedAt),
+      count(app.requests),
+      count(app.errors),
+      latency(app),
+      count(app.sockets),
+    ];
+    values.forEach((value, i) => {
+      const cell = row.insertCell();
+      cell.textContent = value;
+      cell.dataset.label = ['Uptime', 'Requests', '5xx', 'Avg latency', 'Sockets'][i];
+      if (i === 2 && app.errors) {
+        cell.className = 'alert';
+      }
+    });
+    row.insertCell().append(icon('arrow'));
+    row.onclick = (event) => {
+      if (event.composedPath().includes(link)) {
+        return;
+      }
+      selected = app.name;
+      $('#logs').textContent = 'Reading logs…';
+      drawer.showModal();
+      void details();
+    };
+    if (previousFocus === app.name) {
+      name.focus({ preventScroll: true });
+    }
+  }
+}
+async function details() {
+  const app = data?.apps.find((a) => a.name === selected);
+  if (!app) {
+    return drawer.close();
+  }
+  $('#app-name').textContent = app.name;
+  $<HTMLAnchorElement>('#external').href = app.url;
+  $('#external span').textContent = app.host;
+  $('#state').textContent = appStatus(app);
+  $('#state').className = 'status ' + app.status;
+  const fields = [
+    ['Process ID', app.pid ? String(app.pid) : '—'],
+    ['Uptime', duration(app.startedAt)],
+    ['Requests', count(app.requests)],
+    ['Server errors (5xx)', count(app.errors)],
+    ['Avg. time to headers', latency(app)],
+    ['Open WebSockets', count(app.sockets)],
+    ['Last request', app.lastRequestAt ? new Date(app.lastRequestAt).toLocaleString('en-GB') : 'None yet'],
+    ['Previous release', app.rollback ? 'Available' : 'None'],
+  ];
+  $('#details dl').replaceChildren(
+    ...fields.map(([key, value]) => {
+      const field = element('div');
+      field.append(element('dt', key), element('dd', value));
+      return field;
+    }),
+  );
+  const request = (logsRequest = api('/api/apps/' + encodeURIComponent(app.name) + '/logs', isLogs));
+  try {
+    const { logs } = await request;
+    if (request !== logsRequest || !drawer.open) {
+      return;
+    }
+    const pre = $('#logs');
+    const follow = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 4;
+    const text = logs || 'No log entries yet.';
+    if (pre.textContent !== text) {
+      pre.textContent = text;
+      if (follow) {
+        pre.scrollTop = pre.scrollHeight;
+      }
+    }
+  } catch {
+    if (request === logsRequest) {
+      $('#logs').textContent = 'Logs unavailable. Try refreshing.';
+    }
+  }
+}
+async function refresh() {
+  if (refreshing || !$('#login').hidden) {
+    return;
+  }
+  refreshing = $<HTMLButtonElement>('#refresh').disabled = true;
+  try {
+    data = await api('/api/apps', isSnapshot);
+    $('#content').hidden = false;
+    const enabled = !local && data.deployEnabled === true;
+    $('#deploy').hidden = !enabled;
+    $('#read-only').hidden = enabled;
+    if (enabled) {
+      $('#deploy-limit').textContent = byteLimit(deploymentLimits().max);
+    }
+    if (!enabled && upload.open) {
+      upload.close();
+    }
+    $('#warning').hidden = true;
+    connection('Gateway online', 'running');
+    $('#uptime').textContent = 'Gateway port ' + data.port + '  ·  Up for ' + duration(data.startedAt);
+    $('#running').textContent = String(data.apps.filter((a) => a.status === 'running').length);
+    $('#deployed').textContent = '/ ' + data.apps.length;
+    for (const key of ['requests', 'errors', 'sockets'] as const) {
+      $('#' + key).textContent = count(data.apps.reduce((n, app) => n + app[key], 0));
+    }
+    $('#updated').textContent = 'Updated ' + new Date(data.now).toLocaleTimeString('en-GB');
+    plot();
+    table();
+    if (drawer.open) {
+      await details();
+    }
+  } catch {
+    if ($('#login').hidden) {
+      connection('Disconnected', 'stopped');
+      $('#warning').textContent = data
+        ? 'Gateway unavailable. Showing the last successful reading.'
+        : 'Could not reach the gateway. Reopen the dashboard if the gateway has restarted.';
+      $('#warning').hidden = false;
+    }
+  } finally {
+    refreshing = $<HTMLButtonElement>('#refresh').disabled = false;
+  }
+}
+function report(message: string, style = '') {
+  const box = $('#deploy-result');
+  box.className = style;
+  box.hidden = !message;
+  box.textContent = message;
+  return box;
+}
+function clearRelease() {
+  release = undefined;
+  $('#review').hidden = publish.disabled = true;
+  confirmUpdate.checked = false;
+  publish.textContent = 'Deploy';
+  report('');
+}
+function validHost(host: unknown): host is string {
+  return (
+    typeof host === 'string' &&
+    host.length <= 253 &&
+    host.split('.').every((part) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(part))
+  );
+}
+const MiB = 1024 * 1024;
+function deploymentLimits() {
+  const max = data?.maxDeploymentBytes;
+  const chunk = data?.chunkBytes;
+  if (
+    typeof max === 'number' &&
+    typeof chunk === 'number' &&
+    [max, chunk].every((n) => Number.isSafeInteger(n) && n > 0)
+  ) {
+    return { max, chunk };
+  }
+  return { max: 32 * MiB, chunk: 32 * MiB };
+}
+function byteLimit(bytes: number) {
+  return bytes % MiB === 0 ? count(bytes / MiB) + ' MiB' : count(bytes) + ' bytes';
+}
+function tooLarge(max: number) {
+  report('The package exceeds the ' + byteLimit(max) + ' limit.', 'alert');
+}
+$('#deploy').onclick = () => {
+  if (!local && data?.deployEnabled === true && !uploading) {
+    clearRelease();
+    pack.value = '';
+    $<HTMLButtonElement>('#cancel-deploy').textContent = 'Cancel';
+    pack.disabled = publish.hidden = false;
+    upload.showModal();
+  }
+};
+$<HTMLButtonElement>('#dismiss').onclick = $<HTMLButtonElement>('#cancel-deploy').onclick = () =>
+  upload.close();
+upload.oncancel = (event) => {
+  if (uploading) {
+    event.preventDefault();
+  }
+};
+upload.onclose = () => {
+  pack.value = '';
+  clearRelease();
+};
+confirmUpdate.onchange = () => {
+  publish.disabled = !release || uploading || !confirmUpdate.checked;
+};
+pack.onchange = async () => {
+  clearRelease();
+  const file = pack.files?.[0];
+  if (!file) {
+    return;
+  }
+  if (!/\.myflare$/i.test(file.name)) {
+    return report('Choose a .myflare package.', 'alert');
+  }
+  const { max } = deploymentLimits();
+  if (file.size > max) {
+    return tooLarge(max);
+  }
+  report('Checking package…');
+  try {
+    const bytes = await file.arrayBuffer();
+    const hash = await crypto.subtle.digest('SHA-256', bytes);
+    if (pack.files?.[0] !== file || !upload.open) {
+      return;
+    }
+    const sha256 = Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
+    const parsed: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    if (!isRecord(parsed) || !data) {
+      throw new Error('Invalid release');
+    }
+    const { action, name, host, bundle } = parsed;
+    if (
+      action !== 'deploy' ||
+      typeof name !== 'string' ||
+      !/^[a-z0-9][a-z0-9_-]{0,62}$/.test(name) ||
+      !isRecord(bundle) ||
+      !isRecord(bundle.config) ||
+      bundle.config.name !== name ||
+      typeof bundle.source !== 'string'
+    ) {
+      throw new Error('Invalid release');
+    }
+    if (bundle.native) {
+      return report('Native workerd packages require deployment from the gateway host.', 'alert');
+    }
+    const existing = data.apps.find((app) => app.name === name);
+    const target = host ?? existing?.host ?? (data.domain ? name + '.' + data.domain : undefined);
+    if (host === null || (target !== undefined && (!validHost(target) || target === location.hostname))) {
+      return report('This package specifies an invalid or reserved hostname.', 'alert');
+    }
+    if (existing && existing.host !== target) {
+      return report('An update must keep the existing hostname.', 'alert');
+    }
+    if (data.apps.some((app) => app.host === target && app.name !== name)) {
+      return report('Another app uses this hostname.', 'alert');
+    }
+    const migrations = bundle.migrations ?? [];
+    if (!Array.isArray(migrations)) {
+      throw new Error('Invalid migrations');
+    }
+    const files = migrations.map((m: unknown) => {
+      if (!isRecord(m) || typeof m.binding !== 'string' || typeof m.name !== 'string') {
+        throw new Error('Invalid migration');
+      }
+      return m.binding + ' · ' + m.name;
+    });
+    $('#deploy-app').textContent = name;
+    $('#deploy-host').textContent = target ?? 'Gateway default';
+    $('#deploy-bytes').textContent = count(bytes.byteLength) + ' bytes';
+    $('#deploy-count').textContent = count(files.length);
+    $('#deploy-files').hidden = $('#migration-warning').hidden = !files.length;
+    $('#deploy-files dd').textContent = files.join('\n');
+    $('#digest').textContent = sha256;
+    $('#replace-release').hidden = !existing;
+    $('#replace-release span').textContent = 'Replace the current release of ' + name + ' on ' + target + '.';
+    $('#review').hidden = false;
+    publish.textContent = existing ? 'Update app' : 'Create app';
+    publish.disabled = !!existing;
+    release = { name, target, bytes, sha256, mode: existing ? 'update' : 'create' };
+    report('');
+  } catch {
+    if (pack.files?.[0] === file) {
+      report('Could not read this package. Choose a valid Myflare release.', 'alert');
+    }
+  }
+};
+publish.onclick = async () => {
+  if (
+    uploading ||
+    !release ||
+    local ||
+    data?.deployEnabled !== true ||
+    (release.mode === 'update' && !confirmUpdate.checked)
+  ) {
+    return;
+  }
+  const { name, target, bytes, mode, sha256 } = release;
+  const { max, chunk } = deploymentLimits();
+  const total = bytes.byteLength;
+  if (total > max) {
+    return tooLarge(max);
+  }
+  release = undefined;
+  uploading =
+    pack.disabled =
+    publish.disabled =
+    confirmUpdate.disabled =
+    $<HTMLButtonElement>('#dismiss').disabled =
+    $<HTMLButtonElement>('#cancel-deploy').disabled =
+      true;
+  report('Deploying ' + name + '…');
+  let final = false;
+  try {
+    const id = total > chunk ? crypto.randomUUID() : null;
+    let result: JsonObject | undefined;
+    for (let start = 0; start < total; start += chunk) {
+      if (!upload.open || data?.deployEnabled !== true) {
+        return;
+      }
+      const end = Math.min(start + chunk, total);
+      final = end === total;
+      const headers = new Headers({ 'Content-Type': 'application/json', 'X-Myflare-Deploy': mode });
+      if (id) {
+        headers.set('Content-Type', 'application/octet-stream');
+        headers.set('X-Myflare-Upload', id);
+        headers.set('X-Myflare-SHA256', sha256);
+        headers.set('X-Myflare-Range', 'bytes ' + start + '-' + (end - 1) + '/' + total);
+        const bar = element('progress');
+        bar.max = total;
+        bar.value = start;
+        bar.setAttribute('aria-label', 'Package upload');
+        report(
+          'Uploading ' +
+            name +
+            ' · Part ' +
+            (1 + start / chunk) +
+            ' of ' +
+            Math.ceil(total / chunk) +
+            ' · ' +
+            Math.floor((100 * start) / total) +
+            '% confirmed',
+        ).append(bar);
+      }
+      const response = await fetch('/api/deploy', {
+        method: 'POST',
+        headers,
+        body: id ? new Uint8Array(bytes, start, end - start) : bytes,
+        redirect: 'manual',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(180_000),
+      });
+      if (response.status === 401 || response.status === 403 || response.type === 'opaqueredirect') {
+        return signIn();
+      }
+      const payload: unknown = await response.json().catch(() => null);
+      result = isRecord(payload) ? payload : undefined;
+      if (!response.ok) {
+        const fallback =
+          new Map([
+            [409, 'The app or upload changed. Refresh and review the package.'],
+            [413, 'The package or upload part exceeds the gateway limit.'],
+            [429, 'Too many requests. Wait before starting a new deployment.'],
+          ]).get(response.status) ?? 'Request failed.';
+        const reason = typeof result?.error === 'string' ? result.error.slice(0, 240) : fallback;
+        report('Deployment rejected (HTTP ' + response.status + '). ' + reason, 'alert');
+        return;
+      }
+      if (response.status !== 200) {
+        throw new Error();
+      }
+      if (!final && (result?.received !== end || result.total !== total)) {
+        report('Upload stopped. The gateway did not confirm the expected byte range.', 'alert');
+        return;
+      }
+    }
+    if (typeof result?.url !== 'string') {
+      throw new Error('Invalid deployment receipt');
+    }
+    const url = new URL(result.url);
+    if (
+      result.name !== name ||
+      result.status !== 'running' ||
+      result.sha256 !== sha256 ||
+      (target && result.host !== target) ||
+      result.host !== url.hostname ||
+      (url.protocol !== 'http:' && url.protocol !== 'https:')
+    ) {
+      throw new Error();
+    }
+    const link = element('a', url.origin);
+    link.href = url.origin;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.append(icon('out'));
+    report(name + ' is running.', 'success').append(link);
+  } catch {
+    report(
+      final
+        ? 'Deployment status is unknown. Check the application before submitting again.'
+        : 'Upload stopped before the final part. Check your connection before starting again.',
+      'alert',
+    );
+  } finally {
+    uploading =
+      $<HTMLButtonElement>('#dismiss').disabled =
+      $<HTMLButtonElement>('#cancel-deploy').disabled =
+      confirmUpdate.disabled =
+        false;
+    $<HTMLButtonElement>('#cancel-deploy').textContent = 'Close';
+    publish.hidden = true;
+    if (upload.open) {
+      void refresh();
+    }
+  }
+};
+$('#close').onclick = () => drawer.close();
+drawer.onclose = () => {
+  selected = logsRequest = undefined;
+  $('#logs').textContent = '';
+};
+drawer.onclick = (event) => {
+  if (event.target === drawer && event.clientX < drawer.getBoundingClientRect().left) {
+    drawer.close();
+  }
+};
+$<HTMLInputElement>('#search').oninput = $<HTMLSelectElement>('#status').onchange = table;
+$<HTMLButtonElement>('#refresh').onclick = refresh;
+$('#auto').onclick = () => {
+  auto = !auto;
+  $('#auto').setAttribute('aria-pressed', String(auto));
+  $('#auto span').textContent = auto ? 'Auto-refresh · 5s' : 'Auto-refresh off';
+  if (auto) {
+    void refresh();
+  }
+};
+document.querySelectorAll<HTMLButtonElement>('[data-range]').forEach((button) => {
+  button.onclick = () => {
+    range = Number(button.dataset.range);
+    for (const item of document.querySelectorAll<HTMLButtonElement>('[data-range]')) {
+      item.setAttribute('aria-pressed', String(item === button));
+    }
+    plot();
+  };
+});
+function tick() {
+  if (auto && !document.hidden) {
+    void refresh();
+  }
+}
+document.addEventListener('visibilitychange', tick);
+setInterval(tick, 5000);
+if (local && !token) {
+  signIn();
+} else {
+  void refresh();
+}

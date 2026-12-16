@@ -1,100 +1,124 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f7f8fc">
-  <title>Void Compatibility Lab · Myflare</title>
-  <link rel="icon" href="/mark.svg">
-  <script type="module" src="/src/app.ts"></script>
-</head>
-<body>
-  <header><div class="wrap bar">
-    <div class="brand"><img src="/mark.svg" width="28" height="28" alt="">Void<span>×</span><i class="sun"></i>Myflare</div>
-    <div class="tools">
-      <button type="button" id="about">What’s supported</button>
-      <a href="https://github.com/fengmk2/myflare/tree/main/examples/void" target="_blank" rel="noopener">GitHub</a>
-    </div>
-  </div></header>
-  <main class="wrap">
-    <section class="hero">
-      <h1>Void Compatibility Lab</h1>
-      <p>Test Void features live on a self-hosted Myflare instance.</p>
-      <div class="run">
-        <button id="all" disabled>Run all</button>
-        <span id="stats" role="status"></span>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f7f8fc" />
+    <title>Void Compatibility Lab · Myflare</title>
+    <link rel="icon" href="/mark.svg" />
+    <script type="module" src="/src/app.ts"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <div class="brand">
+          <img src="/mark.svg" width="28" height="28" alt="" />Void<span>×</span><i class="sun"></i>Myflare
+        </div>
+        <div class="tools">
+          <button type="button" id="about">What’s supported</button>
+          <a href="https://github.com/fengmk2/myflare/tree/main/examples/void" target="_blank" rel="noopener"
+            >GitHub</a
+          >
+        </div>
       </div>
-    </section>
-    <div class="workspace">
-      <aside class="panel">
-        <div class="modes" role="group" aria-label="Compatibility">
-          <button id="tests-mode" aria-pressed="true">Tests <span id="count"></span></button>
-          <button id="unsupported-mode" aria-pressed="false">Unsupported <span id="unsupported-count"></span></button>
+    </header>
+    <main class="wrap">
+      <section class="hero">
+        <h1>Void Compatibility Lab</h1>
+        <p>Test Void features live on a self-hosted Myflare instance.</p>
+        <div class="run">
+          <button id="all" disabled>Run all</button>
+          <span id="stats" role="status"></span>
         </div>
-        <nav id="tests-list" aria-label="Tests"></nav>
-        <select id="picker" aria-label="Choose a test"></select>
-        <nav id="unsupported-list" aria-label="Unsupported features" hidden></nav>
-        <select id="unsupported-picker" aria-label="Choose an unsupported feature" hidden></select>
-      </aside>
-      <article id="test-panel" class="panel">
-        <div class="heading">
-          <div id="symbol"></div>
-          <h2></h2>
-          <a id="source" target="_blank" rel="noopener">View source</a>
-        </div>
-        <p id="description"></p>
-        <p id="service-note" hidden></p>
-        <form>
-          <div class="request">
-            <div class="address"><b id="method"></b><code id="path"></code></div>
-            <button type="submit" id="send">Send request</button>
+      </section>
+      <div class="workspace">
+        <aside class="panel">
+          <div class="modes" role="group" aria-label="Compatibility">
+            <button id="tests-mode" aria-pressed="true">Tests <span id="count"></span></button>
+            <button id="unsupported-mode" aria-pressed="false">
+              Unsupported <span id="unsupported-count"></span>
+            </button>
           </div>
-          <div id="fields"></div>
-        </form>
-        <section class="response" aria-label="Result">
-          <div class="tabbar">
-            <div class="tabs">
-              <button data-tab="body">Body</button>
-              <button data-tab="headers">Headers</button>
-              <button data-tab="snippet">Code example</button>
-            </div>
-            <div class="metadata">
-              <span id="status" role="status"></span><span id="elapsed"></span>
-              <button id="copy" aria-label="Copy to clipboard" title="Copy to clipboard"></button>
-            </div>
+          <nav id="tests-list" aria-label="Tests"></nav>
+          <select id="picker" aria-label="Choose a test"></select>
+          <nav id="unsupported-list" aria-label="Unsupported features" hidden></nav>
+          <select id="unsupported-picker" aria-label="Choose an unsupported feature" hidden></select>
+        </aside>
+        <article id="test-panel" class="panel">
+          <div class="heading">
+            <div id="symbol"></div>
+            <h2></h2>
+            <a id="source" target="_blank" rel="noopener">View source</a>
           </div>
-          <pre id="output" tabindex="0"></pre>
-        </section>
-        <div id="details"></div>
-        <iframe title="Rendered HTML preview" sandbox hidden></iframe>
-      </article>
-      <article id="feature-panel" class="panel" aria-labelledby="feature-title" hidden>
-        <span class="unsupported-badge">Not supported</span>
-        <h2 id="feature-title"></h2>
-        <p id="reason"></p>
-        <section id="alternative">
-          <h3>Alternative</h3>
-          <p></p>
-        </section>
-        <div class="feature-links">
-          <button id="back">Back to tests</button>
-          <a id="docs" target="_blank" rel="noopener">Read documentation</a>
-        </div>
-      </article>
-    </div>
-  </main>
-  <dialog aria-labelledby="scope">
-    <div class="heading"><h2 id="scope">What’s supported</h2><button id="close" aria-label="Close"></button></div>
-    <p>This demo runs on a self-hosted workerd instance. We built it with Void 1.14’s Cloudflare target and deployed it with <code>myflare deploy --void</code>.</p>
-    <h3>Supported today</h3>
-    <p>The tests exercise Void routes, middleware, streaming, WebSockets, static files and local services. Each service check calls a real endpoint and reads its result.</p>
-    <h3>Local services</h3>
-    <p>Durable Objects and experimental services run on one machine. State stays on that host, with no automatic failover. Some checks write demo data or increment shared counters.</p>
-    <p>Dynamic Workers and Python use an optional native workerd deployment. If configured, selecting either check or choosing <strong>Run all</strong> sends requests to that deployment. Otherwise both checks are skipped.</p>
-    <h3>Current limits</h3>
-    <p>Browse the remaining gaps for details and available alternatives.</p>
-    <button id="browse">Browse unsupported features</button>
-    <a href="https://void.cloud/guide/deployment" target="_blank" rel="noopener">Void deployment guide ↗</a>
-  </dialog>
-</body>
+          <p id="description"></p>
+          <p id="service-note" hidden></p>
+          <form>
+            <div class="request">
+              <div class="address"><b id="method"></b><code id="path"></code></div>
+              <button type="submit" id="send">Send request</button>
+            </div>
+            <div id="fields"></div>
+          </form>
+          <section class="response" aria-label="Result">
+            <div class="tabbar">
+              <div class="tabs">
+                <button data-tab="body">Body</button>
+                <button data-tab="headers">Headers</button>
+                <button data-tab="snippet">Code example</button>
+              </div>
+              <div class="metadata">
+                <span id="status" role="status"></span><span id="elapsed"></span>
+                <button id="copy" aria-label="Copy to clipboard" title="Copy to clipboard"></button>
+              </div>
+            </div>
+            <pre id="output" tabindex="0"></pre>
+          </section>
+          <div id="details"></div>
+          <iframe title="Rendered HTML preview" sandbox hidden></iframe>
+        </article>
+        <article id="feature-panel" class="panel" aria-labelledby="feature-title" hidden>
+          <span class="unsupported-badge">Not supported</span>
+          <h2 id="feature-title"></h2>
+          <p id="reason"></p>
+          <section id="alternative">
+            <h3>Alternative</h3>
+            <p></p>
+          </section>
+          <div class="feature-links">
+            <button id="back">Back to tests</button>
+            <a id="docs" target="_blank" rel="noopener">Read documentation</a>
+          </div>
+        </article>
+      </div>
+    </main>
+    <dialog aria-labelledby="scope">
+      <div class="heading">
+        <h2 id="scope">What’s supported</h2>
+        <button id="close" aria-label="Close"></button>
+      </div>
+      <p>
+        This demo runs on a self-hosted workerd instance. We built it with Void 1.14’s Cloudflare target and
+        deployed it with <code>myflare deploy --void</code>.
+      </p>
+      <h3>Supported today</h3>
+      <p>
+        The tests exercise Void routes, middleware, streaming, WebSockets, static files and local services.
+        Each service check calls a real endpoint and reads its result.
+      </p>
+      <h3>Local services</h3>
+      <p>
+        Durable Objects and experimental services run on one machine. State stays on that host, with no
+        automatic failover. Some checks write demo data or increment shared counters.
+      </p>
+      <p>
+        Dynamic Workers and Python use an optional native workerd deployment. If configured, selecting either
+        check or choosing <strong>Run all</strong> sends requests to that deployment. Otherwise both checks
+        are skipped.
+      </p>
+      <h3>Current limits</h3>
+      <p>Browse the remaining gaps for details and available alternatives.</p>
+      <button id="browse">Browse unsupported features</button>
+      <a href="https://void.cloud/guide/deployment" target="_blank" rel="noopener">Void deployment guide ↗</a>
+    </dialog>
+  </body>
 </html>

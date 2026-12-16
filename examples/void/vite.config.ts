@@ -1,9 +1,16 @@
-import { defineConfig } from 'vite';
+import cloudflare from '@cloudflare/oxlint-config/vite-plus';
+import { defineConfig, lazyPlugins } from 'vite-plus';
 import { voidPlugin } from 'void';
 import { nativeOrigin } from './companion';
 
 export default defineConfig({
-  plugins: [voidPlugin()],
+  fmt: { singleQuote: true, printWidth: 110, ignorePatterns: ['void.lock.json'] },
+  lint: {
+    extends: [cloudflare],
+    env: cloudflare.env,
+    ignorePatterns: cloudflare.ignorePatterns,
+  },
+  plugins: lazyPlugins(() => [voidPlugin()]),
   define: {
     // Only the server route references this constant. Keep it out of import.meta.env.
     __NATIVE_ORIGIN__: JSON.stringify(nativeOrigin),

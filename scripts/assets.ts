@@ -1,0 +1,42 @@
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { transformWithOxc } from 'vite-plus';
+
+// Compile the standalone scripts that workerd embeds in HTML or reads from disk.
+// All output stays in dist directories, including when packing the npm tarball.
+async function compile(path: string) {
+  const { code } = await transformWithOxc(await readFile(path, 'utf8'), path, { target: 'es2024' });
+  return code;
+}
+
+async function page(template: string, client: string) {
+  const html = await readFile(template, 'utf8');
+  const code = await compile(client);
+  const marker = '/* MYFLARE_CLIENT */';
+  if (!html.includes(marker)) {
+    throw new Error('Missing script slot in ' + template);
+  }
+  return html.replace(marker, () => code.replaceAll('</script', String.raw`<\/script`));
+}
+
+export async function buildAssets() {
+  const counter = 'examples/counter';
+  const native = 'examples/native';
+  await Promise.all([
+    mkdir(counter + '/dist', { recursive: true }),
+    mkdir(native + '/dist', { recursive: true }),
+  ]);
+  const counterPage = await page(counter + '/index.html', counter + '/client.ts');
+  const dynamic = await compile(native + '/dynamic.ts');
+  await Promise.all([
+    writeFile('dist/dashboard.html', await page('src/dashboard.html', 'src/dashboard-client.ts')),
+    writeFile('dist/d1.js', await compile('src/d1-worker.ts')),
+    writeFile(
+      native + '/dist/index.js',
+      'const source = ' + JSON.stringify(dynamic) + ';\n' + (await compile(native + '/index.ts')),
+    ),
+    writeFile(
+      counter + '/dist/index.js',
+      'const page = ' + JSON.stringify(counterPage) + ';\n' + (await compile(counter + '/index.ts')),
+    ),
+  ]);
+}

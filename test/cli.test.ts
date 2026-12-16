@@ -7,15 +7,19 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
-import { test, type TestContext } from 'node:test';
+import { test } from 'vite-plus/test';
+import type { TestContext } from 'vite-plus/test';
 import { promisify } from 'node:util';
+import { parseSkillOutput } from './skill-output.ts';
 
 async function freePort() {
   const server = createServer().listen(0, '127.0.0.1');
   await once(server, 'listening');
   const address = server.address();
   assert.ok(address && typeof address === 'object');
-  await new Promise<void>(resolve => server.close(() => resolve()));
+  await new Promise<void>((resolve) => {
+    server.close(() => resolve());
+  });
   return address.port;
 }
 
@@ -25,12 +29,14 @@ async function fixture(t: TestContext, domain?: string, extraEnv: NodeJS.Process
   delete env.MYFLARE_DOMAIN;
   const port = await freePort();
   const host = 'demo.test';
-  const cli = (...args: string[]) =>
+  const cli = (...args: Array<string>) =>
     promisify(execFile)(process.execPath, ['dist/cli.js', ...args], { env, timeout: 15_000 });
 
   let daemon: ReturnType<typeof spawn> | undefined;
   async function stop() {
-    if (!daemon || daemon.exitCode !== null || daemon.signalCode !== null) return;
+    if (!daemon || daemon.exitCode !== null || daemon.signalCode !== null) {
+      return;
+    }
     const child = daemon;
     const exited = once(child, 'exit');
     const force = setTimeout(() => child.kill('SIGKILL'), 10_000);
@@ -39,7 +45,7 @@ async function fixture(t: TestContext, domain?: string, extraEnv: NodeJS.Process
     clearTimeout(force);
     assert.notEqual(signal, 'SIGKILL', 'daemon failed to stop gracefully');
   }
-  t.after(async () => {
+  t.onTestFinished(async () => {
     await stop();
     await rm(root, { recursive: true, force: true });
   });
@@ -55,12 +61,14 @@ async function fixture(t: TestContext, domain?: string, extraEnv: NodeJS.Process
     try {
       function read(chunk: Buffer) {
         output += chunk;
-        if (output.includes(`127.0.0.1:${port}`)) ready.resolve();
+        if (output.includes(`127.0.0.1:${port}`)) {
+          ready.resolve();
+        }
       }
       child.stdout.on('data', read);
       child.stderr.on('data', read);
       child.once('error', ready.reject);
-      child.once('exit', code => ready.reject(new Error(`serve exited (${code}): ${output}`)));
+      child.once('exit', (code) => ready.reject(new Error(`serve exited (${code}): ${output}`)));
       await ready.promise;
     } finally {
       clearTimeout(timer);
@@ -69,7 +77,12 @@ async function fixture(t: TestContext, domain?: string, extraEnv: NodeJS.Process
 
   async function call(path: string, method = 'GET', hostname = host, status = 200) {
     const req = request({
-      host: '127.0.0.1', port, path, method, headers: { host: hostname }, agent: false,
+      host: '127.0.0.1',
+      port,
+      path,
+      method,
+      headers: { host: hostname },
+      agent: false,
     });
     const response = once(req, 'response');
     req.end();
@@ -83,63 +96,79 @@ async function fixture(t: TestContext, domain?: string, extraEnv: NodeJS.Process
   return { root, cli, host, port, call, start, stop };
 }
 
-test('assign hostnames on the server and preserve explicit routes across deploys', { timeout: 60_000 }, async t => {
-  const { cli, port, call, start, stop } = await fixture(t, 'Example.COM');
-  const deploy = (...args: string[]) => cli('deploy', 'examples/counter', ...args);
-  assert.match((await deploy()).stdout, /https:\/\/counter\.example\.com/);
-  await call('/health', 'GET', 'counter.example.com');
-  await assert.rejects(deploy('--name', 'bad_name'), /Invalid DNS hostname/);
-  await assert.rejects(deploy('--host', '*.example.com'), /Invalid DNS hostname/);
-  await assert.rejects(deploy('--name', 'other', '--host', 'COUNTER.example.com'), /already assigned/);
-  await deploy('--host', 'other.example.com');
-  await call('/health', 'GET', 'counter.example.com', 404);
-  await assert.rejects(deploy('--name', 'other'), /already assigned/);
-  await call('/health', 'GET', 'other.example.com');
-  assert.match((await deploy()).stdout, /https:\/\/other\.example\.com/);
-  await stop();
-  await start();
-  assert.match((await deploy()).stdout, /https:\/\/other\.example\.com/);
-  await assert.rejects(deploy('--name', 'new-app'), /--host.*MYFLARE_DOMAIN/);
-  const { stdout } = await deploy('--name', 'bad_name', '--host', 'new.localhost');
-  assert.ok(stdout.includes(`http://new.localhost:${port}`));
-});
+test(
+  'assign hostnames on the server and preserve explicit routes across deploys',
+  { timeout: 60_000 },
+  async (t) => {
+    const { cli, port, call, start, stop } = await fixture(t, 'Example.COM');
+    const deploy = (...args: Array<string>) => cli('deploy', 'examples/counter', ...args);
+    assert.match((await deploy()).stdout, /https:\/\/counter\.example\.com/);
+    await call('/health', 'GET', 'counter.example.com');
+    await assert.rejects(deploy('--name', 'bad_name'), /Invalid DNS hostname/);
+    await assert.rejects(deploy('--host', '*.example.com'), /Invalid DNS hostname/);
+    await assert.rejects(deploy('--name', 'other', '--host', 'COUNTER.example.com'), /already assigned/);
+    await deploy('--host', 'other.example.com');
+    await call('/health', 'GET', 'counter.example.com', 404);
+    await assert.rejects(deploy('--name', 'other'), /already assigned/);
+    await call('/health', 'GET', 'other.example.com');
+    assert.match((await deploy()).stdout, /https:\/\/other\.example\.com/);
+    await stop();
+    await start();
+    assert.match((await deploy()).stdout, /https:\/\/other\.example\.com/);
+    await assert.rejects(deploy('--name', 'new-app'), /--host.*MYFLARE_DOMAIN/);
+    const { stdout } = await deploy('--name', 'bad_name', '--host', 'new.localhost');
+    assert.ok(stdout.includes(`http://new.localhost:${port}`));
+  },
+);
 
-test('reject a wildcard as the server domain', async t => {
+test('reject a wildcard as the server domain', async (t) => {
   await assert.rejects(fixture(t, '*.example.com'), /Invalid DNS hostname for MYFLARE_DOMAIN/);
 });
 
-test('moving a route preserves the request host, saved release and rollback slot', { timeout: 30_000 }, async t => {
-  const { root, cli, host, call, stop, start } = await fixture(t);
-  const next = 'new.example.test';
-  await writeFile(join(root, 'wrangler.json'), JSON.stringify({
-    name: 'site', main: 'index.js', compatibility_date: '2026-10-01',
-  }));
-  for (const version of ['first', 'second']) {
-    await writeFile(join(root, 'index.js'), `export default {
+test(
+  'moving a route preserves the request host, saved release and rollback slot',
+  { timeout: 30_000 },
+  async (t) => {
+    const { root, cli, host, call, stop, start } = await fixture(t);
+    const next = 'new.example.test';
+    await writeFile(
+      join(root, 'wrangler.json'),
+      JSON.stringify({
+        name: 'site',
+        main: 'index.js',
+        compatibility_date: '2026-10-01',
+      }),
+    );
+    for (const version of ['first', 'second']) {
+      await writeFile(
+        join(root, 'index.js'),
+        `export default {
       fetch(request) { return new Response('${version} ' + new URL(request.url).host); }
-    };`);
-    await cli('deploy', root, '--host', host);
-  }
-  await rm(join(root, 'index.js'));
-  await cli('route', 'site', '--host', next, '--keep-old-host');
-  const check = async (version: string) => {
-    assert.equal((await cli('list')).stdout.trim(), `site\t${next}\trunning`);
-    for (const domain of [host, next]) {
-      assert.equal(await call('/', 'GET', domain), version + ' ' + domain);
+    };`,
+      );
+      await cli('deploy', root, '--host', host);
     }
-  };
-  await check('second');
-  await stop();
-  await start('new-default.test');
-  await check('second');
-  await cli('rollback', 'site');
-  await check('first');
-  await cli('route', 'site', '--host', host);
-  assert.equal(await call('/'), 'first ' + host);
-  await call('/', 'GET', next, 404);
-});
+    await rm(join(root, 'index.js'));
+    await cli('route', 'site', '--host', next, '--keep-old-host');
+    const check = async (version: string) => {
+      assert.equal((await cli('list')).stdout.trim(), `site\t${next}\trunning`);
+      for (const domain of [host, next]) {
+        assert.equal(await call('/', 'GET', domain), version + ' ' + domain);
+      }
+    };
+    await check('second');
+    await stop();
+    await start('new-default.test');
+    await check('second');
+    await cli('rollback', 'site');
+    await check('first');
+    await cli('route', 'site', '--host', host);
+    assert.equal(await call('/'), 'first ' + host);
+    await call('/', 'GET', next, 404);
+  },
+);
 
-test('route aliases reserve their hostname until the owner is deleted', { timeout: 30_000 }, async t => {
+test('route aliases reserve their hostname until the owner is deleted', { timeout: 30_000 }, async (t) => {
   const { cli, host, call, stop, start } = await fixture(t);
   const next = 'new.example.test';
   const other = 'other.example.test';
@@ -156,7 +185,9 @@ test('route aliases reserve their hostname until the owner is deleted', { timeou
   }
   await call('/health', 'GET', other);
   await cli('delete', 'a');
-  for (const domain of [host, next]) await call('/health', 'GET', domain, 404);
+  for (const domain of [host, next]) {
+    await call('/health', 'GET', domain, 404);
+  }
   await stop();
   await start();
   await cli('route', 'b', '--host', host);
@@ -164,123 +195,179 @@ test('route aliases reserve their hostname until the owner is deleted', { timeou
   await call('/health', 'GET', host);
 });
 
-test('workerd process names distinguish apps and survive restarts', { timeout: 30_000 }, async t => {
+interface DashboardSnapshot {
+  apps: Array<{
+    name: string;
+    host: string;
+    status: string;
+    requests: number;
+    minutes: Array<number>;
+    pid: number;
+  }>;
+  port: number;
+}
+
+async function dashboardSnapshot(origin: string, hash: string) {
+  const response = await fetch(origin + '/api/apps', {
+    headers: { Authorization: 'Bearer ' + hash.slice(1) },
+  });
+  assert.equal(response.status, 200);
+  const snapshot: DashboardSnapshot = await response.json();
+  assert.ok(Array.isArray(snapshot.apps));
+  return snapshot;
+}
+
+test('workerd process names distinguish apps and survive restarts', { timeout: 30_000 }, async (t) => {
   const { cli, root, stop } = await fixture(t, 'example.test');
   const { workerd } = await import('../src/project.ts');
   const createLink = process.platform === 'linux' ? symlink : link;
-  const canLink = await createLink(workerd, join(root, 'probe')).then(() => true, () => false);
+  const canLink = await createLink(workerd, join(root, 'probe')).then(
+    () => true,
+    () => false,
+  );
   const { stdout } = await cli('dashboard', '--port', String(await freePort()), '--no-open');
   const { origin, hash } = new URL(stdout.trim());
-  const apps = async () => {
-    const response = await fetch(origin + '/api/apps', {
-      headers: { Authorization: 'Bearer ' + hash.slice(1) },
-    });
-    assert.equal(response.status, 200);
-    return (await response.json()).apps as { name: string, pid: number }[];
-  };
   async function checkNames() {
-    const running = await apps();
-    assert.deepEqual(running.map(app => app.name), ['alpha', 'beta-2']);
+    const { apps: running } = await dashboardSnapshot(origin, hash);
+    assert.deepEqual(
+      running.map((app) => app.name),
+      ['alpha', 'beta-2'],
+    );
     for (const { name, pid } of running) {
       const field = process.platform === 'darwin' ? 'ucomm' : 'comm';
-      const ps = async (column: string) => (await promisify(execFile)(
-        'ps', ['-p', String(pid), '-o', column + '='],
-      )).stdout.trim();
+      const ps = async (column: string) =>
+        (await promisify(execFile)('ps', ['-p', String(pid), '-o', column + '='])).stdout.trim();
       assert.ok((await ps('args')).startsWith('mf-' + name + ' serve '));
-      if (canLink) assert.equal(await ps(field), 'mf-' + name);
+      if (canLink) {
+        assert.equal(await ps(field), 'mf-' + name);
+      }
     }
   }
   await cli('deploy', 'examples/counter', '--name', 'alpha');
   await cli('deploy', 'examples/counter', '--name', 'beta-2');
   await checkNames();
+  const processLinks = async () =>
+    (await readdir(join(root, 'home'))).filter((entry) => entry.startsWith('.runtime-')).sort();
+  const original = await processLinks();
+  if (canLink) {
+    assert.equal(original.length, 2);
+  }
   await cli('route', 'alpha', '--host', 'renamed.example.test');
   await cli('restart', 'beta-2');
   await checkNames();
+  assert.deepEqual(await processLinks(), original);
+  await cli('delete', 'beta-2');
+  if (canLink) {
+    assert.equal((await processLinks()).length, 1);
+  }
   await stop();
-  assert.deepEqual((await readdir(join(root, 'home'))).filter(entry => entry.startsWith('.runtime-')), []);
+  assert.deepEqual(await processLinks(), []);
 });
 
-test('private dashboard tracks app traffic and revokes log access on delete', { timeout: 30_000 }, async t => {
-  const { cli, host, call, port } = await fixture(t);
-  const { stdout } = await cli('dashboard', '--port', String(await freePort()), '--no-open');
-  const { origin, hash } = new URL(stdout.trim());
-  const logs = '/api/apps/counter/logs';
-  async function api(path = '/api/apps', status = 200) {
-    const response = await fetch(origin + path, {
-      headers: { Authorization: 'Bearer ' + hash.slice(1) },
-    });
-    assert.equal(response.status, status);
-    return response.json();
-  }
-  for (const path of ['/api/apps', logs]) {
-    const response = await fetch(origin + path);
-    assert.equal(response.status, 401);
-    await response.body?.cancel();
-  }
-  assert.deepEqual((await api()).apps, []);
-  await cli('deploy', 'examples/counter', '--host', host);
-  await call('/health');
-  const snapshot = await api();
-  assert.equal(snapshot.port, port);
-  assert.equal(snapshot.apps.length, 1);
-  const [app] = snapshot.apps;
-  assert.equal(app.name, 'counter');
-  assert.equal(app.host, host);
-  assert.equal(app.status, 'running');
-  assert.equal(app.requests, 1);
-  assert.equal(app.minutes.reduce((sum: number, n: number) => sum + n, 0), 1);
-  assert.doesNotMatch(JSON.stringify(snapshot), /"(current|previous|bundle|config|source|vars|assets)":/);
-  assert.equal((await api(logs)).logs.trim(), (await cli('logs', 'counter')).stdout.trim());
-  await call('/api/apps', 'GET', host, 404);
-  await call(logs, 'GET', host, 404);
-  await cli('restart', 'counter');
-  const [restarted] = (await api()).apps;
-  assert.equal(restarted.status, 'running');
-  assert.notEqual(restarted.pid, app.pid);
-  await cli('delete', 'counter');
-  assert.deepEqual((await api()).apps, []);
-  await api(logs, 404);
-});
+test(
+  'private dashboard tracks app traffic and revokes log access on delete',
+  { timeout: 30_000 },
+  async (t) => {
+    const { cli, host, call, port } = await fixture(t);
+    const { stdout } = await cli('dashboard', '--port', String(await freePort()), '--no-open');
+    const { origin, hash } = new URL(stdout.trim());
+    const logs = '/api/apps/counter/logs';
+    const api = () => dashboardSnapshot(origin, hash);
+    async function readLogs(status = 200) {
+      const response = await fetch(origin + logs, {
+        headers: { Authorization: 'Bearer ' + hash.slice(1) },
+      });
+      assert.equal(response.status, status);
+      const result: unknown = await response.json();
+      if (status !== 200) {
+        return;
+      }
+      assert.ok(result && typeof result === 'object' && 'logs' in result && typeof result.logs === 'string');
+      return result.logs.trim();
+    }
+    for (const path of ['/api/apps', logs]) {
+      const response = await fetch(origin + path);
+      assert.equal(response.status, 401);
+      await response.body?.cancel();
+    }
+    assert.deepEqual((await api()).apps, []);
+    await cli('deploy', 'examples/counter', '--host', host);
+    await call('/health');
+    const snapshot = await api();
+    assert.equal(snapshot.port, port);
+    assert.equal(snapshot.apps.length, 1);
+    const [app] = snapshot.apps;
+    assert.equal(app.name, 'counter');
+    assert.equal(app.host, host);
+    assert.equal(app.status, 'running');
+    assert.equal(app.requests, 1);
+    assert.equal(
+      app.minutes.reduce((sum: number, n: number) => sum + n, 0),
+      1,
+    );
+    assert.doesNotMatch(JSON.stringify(snapshot), /"(current|previous|bundle|config|source|vars|assets)":/);
+    assert.equal(await readLogs(), (await cli('logs', 'counter')).stdout.trim());
+    await call('/api/apps', 'GET', host, 404);
+    await call(logs, 'GET', host, 404);
+    await cli('restart', 'counter');
+    const [restarted] = (await api()).apps;
+    assert.equal(restarted.status, 'running');
+    assert.notEqual(restarted.pid, app.pid);
+    await cli('delete', 'counter');
+    assert.deepEqual((await api()).apps, []);
+    await readLogs(404);
+  },
+);
 
-test('shared counter broadcasts to both WebSockets and catches up a reconnecting client', { timeout: 30_000 }, async t => {
-  const { cli, port, call } = await fixture(t);
-  const host = '127.0.0.1';
-  await cli('deploy', 'examples/counter', '--host', host);
-  await call('/api/live', 'GET', host, 426);
+async function readCount(socket: WebSocket) {
+  const [message] = await once(socket, 'message', { signal: AbortSignal.timeout(5000) });
+  assert.ok(typeof message.data === 'string');
+  const result: unknown = JSON.parse(message.data);
+  return result;
+}
 
-  const url = `ws://${host}:${port}/api/live`;
-  async function readCount(socket: WebSocket) {
-    const [message] = await once(socket, 'message', { signal: AbortSignal.timeout(5000) });
-    return JSON.parse(message.data);
-  }
+test(
+  'shared counter broadcasts to both WebSockets and catches up a reconnecting client',
+  { timeout: 30_000 },
+  async (t) => {
+    const { cli, port, call } = await fixture(t);
+    const host = '127.0.0.1';
+    await cli('deploy', 'examples/counter', '--host', host);
+    await call('/api/live', 'GET', host, 426);
 
-  const clients = [new WebSocket(url), new WebSocket(url)];
-  try {
-    assert.deepEqual(await Promise.all(clients.map(readCount)), [{ count: 0 }, { count: 0 }]);
-    // A route change must leave the original sockets connected to the same running Worker.
-    const next = 'live.example.test';
-    await cli('route', 'counter', '--host', next, '--keep-old-host');
-    // Subscribe before the POST, since the broadcast can arrive before its HTTP response.
-    const [first, second, response] = await Promise.all([
-      readCount(clients[0]), readCount(clients[1]), call('/api/count', 'POST', next),
-    ]);
-    assert.deepEqual(JSON.parse(response), { count: 1 });
-    assert.deepEqual([first, second], [{ count: 1 }, { count: 1 }]);
+    const url = `ws://${host}:${port}/api/live`;
+    const clients = [new WebSocket(url), new WebSocket(url)];
+    try {
+      assert.deepEqual(await Promise.all(clients.map(readCount)), [{ count: 0 }, { count: 0 }]);
+      // A route change must leave the original sockets connected to the same running Worker.
+      const next = 'live.example.test';
+      await cli('route', 'counter', '--host', next, '--keep-old-host');
+      // Subscribe before the POST, since the broadcast can arrive before its HTTP response.
+      const [first, second, response] = await Promise.all([
+        readCount(clients[0]),
+        readCount(clients[1]),
+        call('/api/count', 'POST', next),
+      ]);
+      assert.deepEqual(JSON.parse(response), { count: 1 });
+      assert.deepEqual([first, second], [{ count: 1 }, { count: 1 }]);
 
-    const closed = once(clients[0], 'close', { signal: AbortSignal.timeout(5000) });
-    clients[0].close();
-    const [event] = await closed;
-    assert.equal(event.code, 1000);
-    const [update] = await Promise.all([readCount(clients[1]), call('/api/count', 'POST', host)]);
-    assert.deepEqual(update, { count: 2 });
-    clients[0] = new WebSocket(url);
-    assert.deepEqual(await readCount(clients[0]), { count: 2 });
-  } finally {
-    for (const socket of clients) socket.close();
-  }
-});
+      const closed = once(clients[0], 'close', { signal: AbortSignal.timeout(5000) });
+      clients[0].close();
+      const [event] = await closed;
+      assert.equal(event.code, 1000);
+      const [update] = await Promise.all([readCount(clients[1]), call('/api/count', 'POST', host)]);
+      assert.deepEqual(update, { count: 2 });
+      clients[0] = new WebSocket(url);
+      assert.deepEqual(await readCount(clients[0]), { count: 2 });
+    } finally {
+      for (const socket of clients) {
+        socket.close();
+      }
+    }
+  },
+);
 
-test('deploy, restart, upgrade and roll back a persistent Worker', { timeout: 60_000 }, async t => {
+test('deploy, restart, upgrade and roll back a persistent Worker', { timeout: 60_000 }, async (t) => {
   const { root, cli, host, call, start, stop } = await fixture(t);
   await cli('deploy', 'examples/counter', '--host', host);
   assert.match((await cli('list')).stdout, /counter/);
@@ -293,14 +380,21 @@ test('deploy, restart, upgrade and roll back a persistent Worker', { timeout: 60
 
   const project = join(root, 'v2');
   await mkdir(project);
-  await writeFile(join(project, 'index.ts'), `
+  await writeFile(
+    join(project, 'index.ts'),
+    `
     const message: string = 'v2';
     export default { fetch() { return new Response(message); } };
-  `);
-  const configure = (name: string) => writeFile(join(project, 'wrangler.jsonc'), `{
+  `,
+  );
+  const configure = (name: string) =>
+    writeFile(
+      join(project, 'wrangler.jsonc'),
+      `{
     // This release is built from TypeScript.
     "name": "${name}", "main": "index.ts", "compatibility_date": "2026-10-01"
-  }`);
+  }`,
+    );
   await configure('other');
   await assert.rejects(cli('deploy', project, '--host', host));
   assert.deepEqual(JSON.parse(await call('/api/count')), { count: 1 });
@@ -322,26 +416,33 @@ test('deploy, restart, upgrade and roll back a persistent Worker', { timeout: 60
   await call('/', 'GET', host, 404);
 });
 
-test('deploy a Void build and roll back its Worker and assets together', { timeout: 60_000 }, async t => {
+test('deploy a Void build and roll back its Worker and assets together', { timeout: 60_000 }, async (t) => {
   const { root, cli, host, call } = await fixture(t, 'example.com');
   const output = join(root, '.cloudflare/output/v1');
   const worker = join(output, 'workers/default');
   await mkdir(join(worker, 'bundle'), { recursive: true });
   await mkdir(join(worker, 'assets'), { recursive: true });
-  await writeFile(join(output, 'config.json'), JSON.stringify({
-    producer: { name: '@cloudflare/vite-plugin', version: '2.0.1' },
-    buildContext: { isPreview: false, mode: 'production' },
-  }));
+  await writeFile(
+    join(output, 'config.json'),
+    JSON.stringify({
+      producer: { name: '@cloudflare/vite-plugin', version: '2.0.1' },
+      buildContext: { isPreview: false, mode: 'production' },
+    }),
+  );
   const config = {
-    name: 'void-demo', compatibilityDate: '2026-03-24', compatibilityFlags: ['nodejs_als'],
+    name: 'void-demo',
+    compatibilityDate: '2026-03-24',
+    compatibilityFlags: ['nodejs_als'],
     assets: { notFoundHandling: 'single-page-application', runWorkerFirst: ['/api/*'] },
     env: { ASSETS: { type: 'assets' } },
     manifest: { type: 'complete', mainModule: 'index.js', modules: { 'index.js': { type: 'esm' } } },
   };
   await writeFile(join(worker, 'worker.config.json'), JSON.stringify(config));
   for (const version of ['one', 'two']) {
-    await writeFile(join(worker, 'bundle/index.js'),
-      'export default { fetch() { return new Response("' + version + '"); } };');
+    await writeFile(
+      join(worker, 'bundle/index.js'),
+      'export default { fetch() { return new Response("' + version + '"); } };',
+    );
     await writeFile(join(worker, 'assets/index.html'), '<h1>' + version + '</h1>');
     await cli('deploy', root, '--void', '--host', host);
     assert.equal(await call('/api/hello'), version);
@@ -353,40 +454,72 @@ test('deploy a Void build and roll back its Worker and assets together', { timeo
   const { stdout } = await cli('deploy', root, '--void', '--name', 'another');
   assert.match(stdout, /https:\/\/another\.example\.com/);
   assert.equal(await call('/api/hello', 'GET', 'another.example.com'), 'two');
-  await writeFile(join(worker, 'worker.config.json'), JSON.stringify({
-    ...config, env: { ...config.env, AI: { type: 'ai' } },
-  }));
+  await writeFile(
+    join(worker, 'worker.config.json'),
+    JSON.stringify({
+      ...config,
+      env: { ...config.env, AI: { type: 'ai' } },
+    }),
+  );
   await assert.rejects(cli('deploy', root, '--host', host), /Unsupported build binding: AI/);
   assert.equal(await call('/api/hello'), 'one');
 });
 
-test('import a Void app with local resources, migrate D1 and isolate releases by app', { timeout: 60_000 }, async t => {
-  const { root, cli, call, stop, start } = await fixture(t, 'test', { MYFLARE_SECRET_demo__MY_KEY: 'test-only' });
-  const output = join(root, '.cloudflare/output/v1');
-  const worker = join(output, 'workers/default');
-  await mkdir(join(worker, 'bundle'), { recursive: true });
-  await mkdir(join(root, 'db/migrations'), { recursive: true });
-  await writeFile(join(root, 'db/migrations/0001.sql'), 'CREATE TABLE items (id INTEGER PRIMARY KEY);');
-  await writeFile(join(output, 'config.json'), JSON.stringify({
-    producer: { name: 'tests', version: '1.0.0' }, buildContext: { isPreview: false, mode: 'production' },
-  }));
-  const config = {
-    name: 'demo', compatibilityDate: '2026-10-01',
-    env: {
-      DB: { type: 'd1', id: 'local' }, KV: { type: 'kv', id: 'local' }, FILES: { type: 'r2', name: 'test-data' },
-      COUNTER: { type: 'durable-object', worker: 'demo', exportName: 'Counter' },
-      TASK: { type: 'queue', name: 'task' }, RUN: { type: 'workflow', name: 'run', worker: 'demo', exportName: 'Run' },
-      LIMIT: { type: 'rate-limit', namespace: '123', simple: { limit: 100, period: 10 } },
-    },
-    triggers: [{ type: 'queue', name: 'task', maxBatchSize: 1 }, { type: 'scheduled', schedule: '0 * * * *' }],
-    exports: { Counter: { type: 'durable-object', storage: 'sqlite' }, Run: { type: 'workflow', name: 'run' } },
-    manifest: { type: 'complete', mainModule: 'index.js', modules: { 'index.js': { type: 'esm' } } },
-  };
-  const write = (env: object) => writeFile(join(worker, 'worker.config.json'), JSON.stringify({ ...config, env }));
-  await write({ ...config.env, KEY: { type: 'secrets-store-secret', storeId: 'local', secretName: 'my-key' } });
-  await writeFile(join(root, 'myflare.jsonc'), '{"entrypoint":"extra.ts","vars":{"MARKER":"wrapped"}}');
-  await writeFile(join(root, 'extra.ts'), "export * from 'myflare:worker'; export {default} from 'myflare:worker';");
-  await writeFile(join(worker, 'bundle/index.js'), `
+test(
+  'import a Void app with local resources, migrate D1 and isolate releases by app',
+  { timeout: 60_000 },
+  async (t) => {
+    const { root, cli, call, stop, start } = await fixture(t, 'test', {
+      MYFLARE_SECRET_demo__MY_KEY: 'test-only',
+    });
+    const output = join(root, '.cloudflare/output/v1');
+    const worker = join(output, 'workers/default');
+    await mkdir(join(worker, 'bundle'), { recursive: true });
+    await mkdir(join(root, 'db/migrations'), { recursive: true });
+    await writeFile(join(root, 'db/migrations/0001.sql'), 'CREATE TABLE items (id INTEGER PRIMARY KEY);');
+    await writeFile(
+      join(output, 'config.json'),
+      JSON.stringify({
+        producer: { name: 'tests', version: '1.0.0' },
+        buildContext: { isPreview: false, mode: 'production' },
+      }),
+    );
+    const config = {
+      name: 'demo',
+      compatibilityDate: '2026-10-01',
+      env: {
+        DB: { type: 'd1', id: 'local' },
+        KV: { type: 'kv', id: 'local' },
+        FILES: { type: 'r2', name: 'test-data' },
+        COUNTER: { type: 'durable-object', worker: 'demo', exportName: 'Counter' },
+        TASK: { type: 'queue', name: 'task' },
+        RUN: { type: 'workflow', name: 'run', worker: 'demo', exportName: 'Run' },
+        LIMIT: { type: 'rate-limit', namespace: '123', simple: { limit: 100, period: 10 } },
+      },
+      triggers: [
+        { type: 'queue', name: 'task', maxBatchSize: 1 },
+        { type: 'scheduled', schedule: '0 * * * *' },
+      ],
+      exports: {
+        Counter: { type: 'durable-object', storage: 'sqlite' },
+        Run: { type: 'workflow', name: 'run' },
+      },
+      manifest: { type: 'complete', mainModule: 'index.js', modules: { 'index.js': { type: 'esm' } } },
+    };
+    const write = (env: object) =>
+      writeFile(join(worker, 'worker.config.json'), JSON.stringify({ ...config, env }));
+    await write({
+      ...config.env,
+      KEY: { type: 'secrets-store-secret', storeId: 'local', secretName: 'my-key' },
+    });
+    await writeFile(join(root, 'myflare.jsonc'), '{"entrypoint":"extra.ts","vars":{"MARKER":"wrapped"}}');
+    await writeFile(
+      join(root, 'extra.ts'),
+      "export * from 'myflare:worker'; export {default} from 'myflare:worker';",
+    );
+    await writeFile(
+      join(worker, 'bundle/index.js'),
+      `
     import { DurableObject, WorkflowEntrypoint } from 'cloudflare:workers';
     export class Counter extends DurableObject { read() { return 17; } }
     export class Run extends WorkflowEntrypoint { async run() { return 42; } }
@@ -408,24 +541,36 @@ test('import a Void app with local resources, migrate D1 and isolate releases by
         ]);
       },
     };
-  `);
-  const deploy = (name: string) => cli('deploy', root, '--void', '--name', name);
-  await deploy('demo');
-  const expected = [1, 'kv', 'r2', 17, true, true, 'wrapped', true, 'hit'];
-  assert.deepEqual(JSON.parse(await call('/', 'POST')), expected);
-  await stop();
-  await start('test');
-  assert.deepEqual(JSON.parse(await call('/')), expected);
-  await assert.rejects(deploy('second'), /MYFLARE_SECRET_second__MY_KEY/);
-  await write(config.env);
-  await deploy('second');
-  assert.deepEqual(JSON.parse(await call('/', 'GET', 'second.test')), [0, null, null, 17, true, false, 'wrapped', true, null]);
-  await writeFile(join(root, 'db/migrations/0002.sql'), 'INSERT INTO missing VALUES (123)');
-  await assert.rejects(deploy('demo'), /no such table/);
-  assert.deepEqual(JSON.parse(await call('/')), expected);
-});
+  `,
+    );
+    const deploy = (name: string) => cli('deploy', root, '--void', '--name', name);
+    await deploy('demo');
+    const expected = [1, 'kv', 'r2', 17, true, true, 'wrapped', true, 'hit'];
+    assert.deepEqual(JSON.parse(await call('/', 'POST')), expected);
+    await stop();
+    await start('test');
+    assert.deepEqual(JSON.parse(await call('/')), expected);
+    await assert.rejects(deploy('second'), /MYFLARE_SECRET_second__MY_KEY/);
+    await write(config.env);
+    await deploy('second');
+    assert.deepEqual(JSON.parse(await call('/', 'GET', 'second.test')), [
+      0,
+      null,
+      null,
+      17,
+      true,
+      false,
+      'wrapped',
+      true,
+      null,
+    ]);
+    await writeFile(join(root, 'db/migrations/0002.sql'), 'INSERT INTO missing VALUES (123)');
+    await assert.rejects(deploy('demo'), /no such table/);
+    assert.deepEqual(JSON.parse(await call('/')), expected);
+  },
+);
 
-test('deploy Wrangler assets alone and prebuilt multi-module Workers', async t => {
+test('deploy Wrangler assets alone and prebuilt multi-module Workers', async (t) => {
   const { root, cli, call, host } = await fixture(t);
   await mkdir(join(root, 'public'));
   await mkdir(join(root, 'out'));
@@ -436,7 +581,10 @@ test('deploy Wrangler assets alone and prebuilt multi-module Workers', async t =
   await cli('deploy', root, '--host', host);
   assert.equal(await call('/'), 'Static site');
   await writeFile(join(root, 'out/value.txt'), 'from module');
-  await writeFile(join(root, 'out/app.mjs'), "import value from './value.txt'; export default { fetch() { return new Response(value); } };");
+  await writeFile(
+    join(root, 'out/app.mjs'),
+    "import value from './value.txt'; export default { fetch() { return new Response(value); } };",
+  );
   await writeFile(file, JSON.stringify({ ...config, main: 'out/app.mjs', no_bundle: true }));
   await cli('deploy', root);
   assert.equal(await call('/api'), 'from module');
@@ -444,9 +592,11 @@ test('deploy Wrangler assets alone and prebuilt multi-module Workers', async t =
   assert.equal(await call('/'), 'Static site');
 });
 
-test('snapshot a native config.capnp and run a Dynamic Worker after restart', async t => {
+test('snapshot a native config.capnp and run a Dynamic Worker after restart', async (t) => {
   const { root, cli, call, host } = await fixture(t);
-  await writeFile(join(root, 'config.capnp'), `
+  await writeFile(
+    join(root, 'config.capnp'),
+    `
     using Workerd = import "/workerd/workerd.capnp";
     const config :Workerd.Config = (
       services = [(name = "main", worker = (
@@ -454,15 +604,19 @@ test('snapshot a native config.capnp and run a Dynamic Worker after restart', as
         compatibilityDate = "2026-01-01", bindings = [(name = "LOADER", workerLoader = ())],
       ))],
       sockets = [(name = "http", http = (), service = "main")],
-    );`);
-  await writeFile(join(root, 'index.js'), `export default {
+    );`,
+  );
+  await writeFile(
+    join(root, 'index.js'),
+    `export default {
     fetch(request, env) {
       return env.LOADER.get('test', () => ({
         compatibilityDate: '2026-01-01', mainModule: 'worker.js',
         modules: { 'worker.js': 'export default {fetch(){return new Response("dynamic")}}' },
       })).getEntrypoint().fetch(request);
     }
-  };`);
+  };`,
+  );
   await cli('deploy', root, '--host', host, '--name', 'demo');
   assert.equal(await call('/'), 'dynamic');
   await rm(join(root, 'index.js'));
@@ -470,59 +624,90 @@ test('snapshot a native config.capnp and run a Dynamic Worker after restart', as
   assert.equal(await call('/'), 'dynamic');
 });
 
-test('deployment skill previews and hands off a release without overwriting another app', { timeout: 30_000 }, async t => {
-  const { root, cli, call, host } = await fixture(t);
-  const env = {
-    ...process.env, MYFLARE_HOME: join(root, 'home'), MYFLARE_CLIENT_DIR: process.cwd(),
-    MYFLARE_SSH: undefined, MYFLARE_SSH_CONFIG: undefined, MYFLARE_ADMIN: undefined,
-  };
-  const run = async (...args: string[]) => {
-    const { stdout } = await promisify(execFile)(process.execPath, [
-      'skills/myflare-deploy/scripts/myflare.mjs', ...args,
-    ], { env, timeout: 12_000 });
-    return JSON.parse(stdout);
-  };
-  const file = join(root, 'demo.myflare');
-  const project = join(root, 'project');
-  await mkdir(project);
-  await writeFile(join(project, 'wrangler.json'), JSON.stringify({
-    name: 'demo', main: 'index.js', compatibility_date: '2026-10-01', vars: { KEY: 'private-demo-value' },
-  }));
-  await writeFile(join(project, 'index.js'), 'export default { fetch() { return new Response("v1"); } };');
-  const plan = await run('plan', project, '--host', host);
-  assert.deepEqual(plan.variables, ['KEY']);
-  assert.doesNotMatch(JSON.stringify(plan), /private-demo-value/);
-  const packed = await run('pack', project, '--host', host, '--out', file);
-  assert.equal(plan.sha256, packed.sha256);
-  assert.deepEqual(await run('inspect', file), plan);
-  assert.deepEqual((await run('status', '--local')).apps, []);
-  await assert.rejects(run('deploy', project, '--admin', 'http://insecure.test'), /HTTPS/);
-  await assert.rejects(run('status', '--ssh=-unknown'), /authorized SSH alias/);
-  await assert.rejects(run('deploy', project, '--update', '--local'), /cannot create/);
-  await assert.rejects(run('apply', file, '--name', 'demo', '--sha256', 'bad', '--local'), /does not match/);
-  await assert.rejects(run('apply', file, '--name', 'other', '--sha256', packed.sha256, '--local'), /does not match/);
-  assert.equal((await cli('list')).stdout.trim(), 'No apps deployed.');
-  const release = await run('apply', file, '--name', 'demo', '--sha256', packed.sha256, '--local');
-  assert.equal(release.url, 'https://' + host);
-  assert.equal(await call('/'), 'v1');
-  await writeFile(join(project, 'index.js'), 'export default { fetch() { return new Response("v2"); } };');
-  await assert.rejects(run('deploy', project, '--local'), /already exists/);
-  await assert.rejects(run('deploy', project, '--local', '--name', 'other', '--host', host), /another app/);
-  await assert.rejects(run('deploy', project, '--local', '--update', '--host', 'move.test'), /change an existing hostname/);
-  assert.equal(await call('/'), 'v1');
-  await run('deploy', project, '--local', '--update');
-  assert.equal(await call('/'), 'v2');
-  await writeFile(file, JSON.stringify({ action: 'delete', name: 'demo' }));
-  await assert.rejects(run('inspect', file), /Only deployment packages/);
-  assert.equal(await call('/'), 'v2');
-});
+test(
+  'deployment skill previews and hands off a release without overwriting another app',
+  { timeout: 30_000 },
+  async (t) => {
+    const { root, cli, call, host } = await fixture(t);
+    const env = {
+      ...process.env,
+      MYFLARE_HOME: join(root, 'home'),
+      MYFLARE_CLIENT_DIR: process.cwd(),
+      MYFLARE_SSH: undefined,
+      MYFLARE_SSH_CONFIG: undefined,
+      MYFLARE_ADMIN: undefined,
+    };
+    const run = async (...args: Array<string>) => {
+      const { stdout } = await promisify(execFile)(
+        process.execPath,
+        ['skills/myflare-deploy/scripts/myflare.ts', ...args],
+        { env, timeout: 12_000 },
+      );
+      return parseSkillOutput(stdout);
+    };
+    const file = join(root, 'demo.myflare');
+    const project = join(root, 'project');
+    await mkdir(project);
+    await writeFile(
+      join(project, 'wrangler.json'),
+      JSON.stringify({
+        name: 'demo',
+        main: 'index.js',
+        compatibility_date: '2026-10-01',
+        vars: { KEY: 'private-demo-value' },
+      }),
+    );
+    await writeFile(join(project, 'index.js'), 'export default { fetch() { return new Response("v1"); } };');
+    const plan = await run('plan', project, '--host', host);
+    assert.deepEqual(plan.variables, ['KEY']);
+    assert.doesNotMatch(JSON.stringify(plan), /private-demo-value/);
+    const packed = await run('pack', project, '--host', host, '--out', file);
+    assert.ok(typeof packed.sha256 === 'string');
+    assert.equal(plan.sha256, packed.sha256);
+    assert.deepEqual(await run('inspect', file), plan);
+    assert.deepEqual((await run('status', '--local')).apps, []);
+    await assert.rejects(run('deploy', project, '--admin', 'http://insecure.test'), /HTTPS/);
+    await assert.rejects(run('status', '--ssh=-unknown'), /authorized SSH alias/);
+    await assert.rejects(run('deploy', project, '--update', '--local'), /cannot create/);
+    await assert.rejects(
+      run('apply', file, '--name', 'demo', '--sha256', 'bad', '--local'),
+      /does not match/,
+    );
+    await assert.rejects(
+      run('apply', file, '--name', 'other', '--sha256', packed.sha256, '--local'),
+      /does not match/,
+    );
+    assert.equal((await cli('list')).stdout.trim(), 'No apps deployed.');
+    const release = await run('apply', file, '--name', 'demo', '--sha256', packed.sha256, '--local');
+    assert.equal(release.url, 'https://' + host);
+    assert.equal(await call('/'), 'v1');
+    await writeFile(join(project, 'index.js'), 'export default { fetch() { return new Response("v2"); } };');
+    await assert.rejects(run('deploy', project, '--local'), /already exists/);
+    await assert.rejects(run('deploy', project, '--local', '--name', 'other', '--host', host), /another app/);
+    await assert.rejects(
+      run('deploy', project, '--local', '--update', '--host', 'move.test'),
+      /change an existing hostname/,
+    );
+    assert.equal(await call('/'), 'v1');
+    await run('deploy', project, '--local', '--update');
+    assert.equal(await call('/'), 'v2');
+    await writeFile(file, JSON.stringify({ action: 'delete', name: 'demo' }));
+    await assert.rejects(run('inspect', file), /Only deployment packages/);
+    assert.equal(await call('/'), 'v2');
+  },
+);
 
-test('local writes respect the gateway limit without changing the active release', async t => {
+test('local writes respect the gateway limit without changing the active release', async (t) => {
   const { root, cli, call, host } = await fixture(t, undefined, { MYFLARE_MAX_DEPLOY_MIB: '1' });
   await mkdir(join(root, 'public'));
-  await writeFile(join(root, 'wrangler.json'), JSON.stringify({
-    name: 'site', assets: { directory: './public' }, compatibility_date: '2026-01-01',
-  }));
+  await writeFile(
+    join(root, 'wrangler.json'),
+    JSON.stringify({
+      name: 'site',
+      assets: { directory: './public' },
+      compatibility_date: '2026-01-01',
+    }),
+  );
   const index = join(root, 'public', 'index.html');
   await writeFile(index, 'before');
   await cli('deploy', root, '--host', host);

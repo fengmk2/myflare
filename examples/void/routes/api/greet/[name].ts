@@ -1,7 +1,7 @@
 import { defineHandler } from 'void';
 import { validName } from '../_input';
 
-export const GET = defineHandler(c => {
+export const GET = defineHandler((c) => {
   const name = c.req.param('name')?.trim();
   const tone = c.req.query('tone') ?? 'casual';
   if (!validName(name) || (tone !== 'casual' && tone !== 'formal')) {

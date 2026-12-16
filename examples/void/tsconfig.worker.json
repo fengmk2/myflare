@@ -1,10 +1,26 @@
 {
   "extends": "./.void/tsconfig.json",
   "compilerOptions": {
-    "target": "ES2024", "module": "ESNext", "moduleResolution": "bundler",
-    "lib": ["ES2024"], "types": ["@cloudflare/workers-types"],
-    "strict": true, "skipLibCheck": true, "allowImportingTsExtensions": true,
-    "composite": true, "emitDeclarationOnly": true, "outDir": ".void/types"
+    "target": "ES2024",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2024"],
+    "types": ["@cloudflare/workers-types"],
+    "strict": true,
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
+    "composite": true,
+    "emitDeclarationOnly": true,
+    "outDir": ".void/types"
   },
-  "include": ["routes", "crons", "queues", "db", "durable-objects", "workflows"]
+  "include": [
+    "routes",
+    "crons",
+    "queues",
+    "db",
+    "durable-objects",
+    "workflows",
+    "myflare.ts",
+    "bindings.d.ts"
+  ]
 }

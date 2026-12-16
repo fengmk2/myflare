@@ -1,12 +1,20 @@
-import { createRemoteJWKSet, customFetch, jwtVerify, type FetchImplementation } from 'jose';
+import { createRemoteJWKSet, customFetch, jwtVerify } from 'jose';
+import type { FetchImplementation } from 'jose';
 import { hostname } from './project.ts';
 
 function isEmail(value: unknown): value is string {
-  if (typeof value !== 'string' || value.length > 254) return false;
+  if (typeof value !== 'string' || value.length > 254) {
+    return false;
+  }
   const [local, domain, extra] = value.split('@');
-  if (!domain?.includes('.') || extra !== undefined) return false;
-  return local.length <= 64 && /^[^\s@,;*<>.]+(?:\.[^\s@,;*<>.]+)*$/.test(local) &&
-    domain.split('.').every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label));
+  if (!domain?.includes('.') || extra !== undefined) {
+    return false;
+  }
+  return (
+    local.length <= 64 &&
+    /^[^\s@,;*<>.]+(?:\.[^\s@,;*<>.]+)*$/.test(local) &&
+    domain.split('.').every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label))
+  );
 }
 
 export function accessConfig(env: NodeJS.ProcessEnv, fetchKeys?: FetchImplementation) {
@@ -20,8 +28,12 @@ export function accessConfig(env: NodeJS.ProcessEnv, fetchKeys?: FetchImplementa
     throw new Error('MYFLARE_REMOTE_DEPLOY must be 0 or 1.');
   }
   const deploy = env.MYFLARE_REMOTE_DEPLOY === '1';
-  if (deploy && !email) throw new Error('Remote deployment requires MYFLARE_ACCESS_EMAIL.');
-  if ([configuredHost, team, audience, email].every(value => value === undefined)) return;
+  if (deploy && !email) {
+    throw new Error('Remote deployment requires MYFLARE_ACCESS_EMAIL.');
+  }
+  if ([configuredHost, team, audience, email].every((value) => value === undefined)) {
+    return;
+  }
   if (!configuredHost || !team || !audience) {
     throw new Error('Set MYFLARE_ACCESS_HOST, MYFLARE_ACCESS_TEAM and MYFLARE_ACCESS_AUD together.');
   }
@@ -45,11 +57,18 @@ export function accessConfig(env: NodeJS.ProcessEnv, fetchKeys?: FetchImplementa
   async function verify(assertion: string): Promise<string | null> {
     try {
       const { payload } = await jwtVerify(assertion, keys, {
-        algorithms: ['RS256'], issuer, audience, requiredClaims: ['exp', 'nbf'],
+        algorithms: ['RS256'],
+        issuer,
+        audience,
+        requiredClaims: ['exp', 'nbf'],
       });
       // Access service tokens have no user identity, and global sessions use type "org".
-      if (payload.type !== 'app' || typeof payload.sub !== 'string' || !payload.sub.trim()) return null;
-      if (!isEmail(payload.email) || (email !== undefined && payload.email !== email)) return null;
+      if (payload.type !== 'app' || typeof payload.sub !== 'string' || !payload.sub.trim()) {
+        return null;
+      }
+      if (!isEmail(payload.email) || (email !== undefined && payload.email !== email)) {
+        return null;
+      }
       return payload.email;
     } catch {
       return null;

@@ -1,15 +1,24 @@
-import * as http from 'node:http';
-import type { Socket } from 'node:net';
+import { createServer, request, ServerResponse, STATUS_CODES } from 'node:http';
+import type { IncomingHttpHeaders, IncomingMessage, OutgoingHttpHeaders, Server } from 'node:http';
 import type { GatewayMetrics } from './metrics.ts';
 
 const hopByHop = [
-  'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization',
-  'proxy-connection', 'te', 'trailer', 'transfer-encoding', 'upgrade',
+  'connection',
+  'keep-alive',
+  'proxy-authenticate',
+  'proxy-authorization',
+  'proxy-connection',
+  'te',
+  'trailer',
+  'transfer-encoding',
+  'upgrade',
 ];
 
-function forwardHeaders(headers: http.IncomingHttpHeaders, upgrade = false) {
-  const result: http.OutgoingHttpHeaders = { ...headers };
-  for (const name of hopByHop) delete result[name];
+function forwardHeaders(headers: IncomingHttpHeaders, upgrade = false) {
+  const result: OutgoingHttpHeaders = { ...headers };
+  for (const name of hopByHop) {
+    delete result[name];
+  }
   for (const token of headers.connection?.split(',') ?? []) {
     delete result[token.trim().toLowerCase()];
   }
@@ -23,30 +32,38 @@ function forwardHeaders(headers: http.IncomingHttpHeaders, upgrade = false) {
 export function createGateway(
   resolvePort: (hostname: string) => number | undefined,
   metrics?: Pick<GatewayMetrics, 'begin'>,
-): http.Server {
-  function proxy(req: http.IncomingMessage, res: http.ServerResponse, head?: Buffer) {
-    let onHeaders: ReturnType<GatewayMetrics['begin']> | undefined;
-    function writeHead(status: number, headers: http.OutgoingHttpHeaders) {
+): Server {
+  function proxy(req: IncomingMessage, res: ServerResponse, head?: Buffer) {
+    const host = req.headers.host;
+    const match = host?.match(/^([a-z0-9_.-]+|\[[a-f0-9:]+\])(?::\d+)?$/i);
+    const hostname = req.headersDistinct.host?.length === 1 ? match?.[1].toLowerCase() : undefined;
+    const port = hostname ? resolvePort(hostname) : undefined;
+    const onHeaders = port && hostname ? metrics?.begin(hostname) : undefined;
+
+    function writeHead(status: number, headers: OutgoingHttpHeaders) {
       res.writeHead(status, headers);
       onHeaders?.(res);
     }
 
     function fail(status: number) {
-      if (res.headersSent) return res.destroy();
+      if (res.headersSent) {
+        return res.destroy();
+      }
       writeHead(status, { 'content-type': 'text/plain', connection: 'close' });
-      res.end(http.STATUS_CODES[status] + '\n');
+      res.end(STATUS_CODES[status] + '\n');
     }
 
-    const host = req.headers.host;
-    const match = host?.match(/^([a-z0-9_.-]+|\[[a-f0-9:]+\])(?::\d+)?$/i);
-    if (!match || req.headersDistinct.host?.length !== 1) return fail(400);
-    const hostname = match[1].toLowerCase();
-    const port = resolvePort(hostname);
-    if (!port) return fail(404);
-    onHeaders = metrics?.begin(hostname);
-    if (head && req.headers.upgrade?.toLowerCase() !== 'websocket') return fail(400);
+    if (!hostname) {
+      return fail(400);
+    }
+    if (!port) {
+      return fail(404);
+    }
+    if (head && req.headers.upgrade?.toLowerCase() !== 'websocket') {
+      return fail(400);
+    }
 
-    const upstream = http.request({
+    const upstream = request({
       host: '127.0.0.1',
       port,
       method: req.method,
@@ -59,14 +76,18 @@ export function createGateway(
     upstream.on('error', () => fail(502));
     upstream.on('response', (reply) => {
       reply.on('error', () => res.destroy());
-      writeHead(reply.statusCode!, forwardHeaders(reply.headers));
+      writeHead(reply.statusCode ?? 502, forwardHeaders(reply.headers));
       reply.pipe(res);
     });
 
-    if (!head) return req.pipe(upstream);
+    if (!head) {
+      return req.pipe(upstream);
+    }
     upstream.on('upgrade', (reply, worker, initial) => {
       const client = res.socket;
-      if (!client || client.destroyed) return worker.destroy();
+      if (!client || client.destroyed) {
+        return worker.destroy();
+      }
       if (reply.statusCode !== 101 || reply.headers.upgrade?.toLowerCase() !== 'websocket') {
         worker.destroy();
         return fail(502);
@@ -85,11 +106,11 @@ export function createGateway(
     upstream.end();
   }
 
-  const server = http.createServer(proxy);
+  const server = createServer(proxy);
   server.on('upgrade', (req, socket, head) => {
     // Reuse normal HTTP response handling if a Worker declines the upgrade.
-    const res = new http.ServerResponse(req);
-    res.assignSocket(socket as Socket);
+    const res = new ServerResponse(req);
+    res.assignSocket(req.socket);
     res.shouldKeepAlive = false;
     res.on('finish', () => socket.end());
     socket.on('error', () => socket.destroy());

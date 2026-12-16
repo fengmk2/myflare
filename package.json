@@ -2,28 +2,31 @@
   "name": "myflare",
   "version": "0.8.1",
   "description": "Run Workers, Void apps, D1, KV, R2 and more on your own machine with workerd.",
-  "type": "module",
+  "homepage": "https://myflare.dev/",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/fengmk2/myflare.git"
   },
-  "homepage": "https://myflare.dev/",
   "bin": {
     "myflare": "./dist/cli.js"
   },
   "files": [
     "dist",
-    "examples/counter"
+    "examples/counter/dist",
+    "examples/counter/wrangler.json"
   ],
-  "engines": {
-    "node": ">=24.11.0"
-  },
+  "type": "module",
   "scripts": {
-    "build": "tsc && cp src/dashboard.html dist/dashboard.html",
-    "prepare": "npm run build",
-    "test": "npm run build && node --test test/*.test.ts",
-    "start": "node dist/cli.js serve"
+    "dev": "vp dev",
+    "build": "vp pack && vp build",
+    "prepare": "vp pack",
+    "check": "vp check",
+    "lint": "vp lint",
+    "fmt": "vp fmt",
+    "test": "vp test run",
+    "start": "node dist/cli.js serve",
+    "typecheck": "tsc --noEmit && tsc -p examples/tsconfig.json --noEmit"
   },
   "dependencies": {
     "@cloudflare/build-output-utils": "1.0.0",
@@ -33,7 +36,16 @@
     "workerd": "1.20261208.1"
   },
   "devDependencies": {
+    "@cloudflare/oxlint-config": "0.3.0",
+    "@cloudflare/workers-types": "5.20261208.1",
     "@types/node": "24.19.4",
-    "typescript": "7.0.2"
+    "typescript": "7.0.2",
+    "vite-plus": "1.11.0"
+  },
+  "overrides": {
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4000"
+  },
+  "engines": {
+    "node": ">=24.11.0"
   }
 }

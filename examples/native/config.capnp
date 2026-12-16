@@ -3,7 +3,7 @@ using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
   services = [
     (name = "lab", worker = (
-      modules = [(name = "index.js", esModule = embed "index.js")],
+      modules = [(name = "index.js", esModule = embed "dist/index.js")],
       compatibilityDate = "2026-01-01",
       bindings = [
         (name = "LOADER", workerLoader = ()),

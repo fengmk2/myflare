@@ -7,7 +7,9 @@ export default defineDurableState({
       return ++ctx.state.count;
     },
     claimJob(ctx, minute: number) {
-      if (ctx.state.lastJob >= minute) return false;
+      if (ctx.state.lastJob >= minute) {
+        return false;
+      }
       ctx.state.lastJob = minute;
       return true;
     },
