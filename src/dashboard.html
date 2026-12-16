@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Myflare · Dashboard</title>
-    <link rel="icon" href="data:," />
+    <link rel="icon" href="MYFLARE_MARK" type="image/svg+xml" />
     <style>
       :root {
         font:
@@ -114,14 +114,6 @@
         font-size: 21px;
         font-weight: 740;
         letter-spacing: -0.9px;
-      }
-      .sun {
-        width: 27px;
-        aspect-ratio: 1;
-        border-radius: 50%;
-        background:
-          radial-gradient(circle, #ff6227 33%, transparent 36%),
-          repeating-conic-gradient(#ff6227 0deg 16deg, transparent 16deg 30deg);
       }
       .brand small {
         color: #606b78;
@@ -891,8 +883,9 @@
         .brand {
           font-size: 19px;
         }
-        .sun {
-          width: 23px;
+        .brand img {
+          width: 24px;
+          height: auto;
         }
       }
     </style>
@@ -924,7 +917,9 @@
     </svg>
     <header>
       <div class="wrap">
-        <div class="brand"><span class="sun"></span>Myflare<small>Dashboard</small></div>
+        <div class="brand">
+          <img src="MYFLARE_MARK" width="28" height="28" alt="" />Myflare<small>Dashboard</small>
+        </div>
         <span id="connection" class="status" role="status">Connecting</span>
       </div>
     </header>

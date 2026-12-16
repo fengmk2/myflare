@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import type { OutgoingHttpHeader } from 'node:http';
 import { text } from 'node:stream/consumers';
@@ -84,6 +85,10 @@ test('serves a static dashboard shell and authenticated JSON on loopback', async
   assert.equal(page.headers['referrer-policy'], 'no-referrer');
   assert.match(page.headers['content-security-policy'], /frame-ancestors 'none'/);
   assert.match(page.headers['content-security-policy'], /connect-src 'self'/);
+  const mark = await readFile(new URL('../website/public/mark.svg', import.meta.url), 'base64');
+  const icon = 'data:image/svg+xml;base64,' + mark;
+  assert.ok(page.body.includes('href="' + icon + '"'));
+  assert.ok(page.body.includes('src="' + icon + '"'));
   assert.deepEqual(reads, []);
   const list = await call('/api/apps', { authorization, origin, 'sec-fetch-site': 'same-origin' });
   assert.equal(list.status, 200);

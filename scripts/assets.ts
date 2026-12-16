@@ -27,8 +27,14 @@ export async function buildAssets() {
   ]);
   const counterPage = await page(counter + '/index.html', counter + '/client.ts');
   const dynamic = await compile(native + '/dynamic.ts');
+  // Keep the dashboard self-contained, including when the CLI runs offline.
+  const dashboard = await page('src/dashboard.html', 'src/dashboard-client.ts');
+  const mark = await readFile('website/public/mark.svg', 'base64');
   await Promise.all([
-    writeFile('dist/dashboard.html', await page('src/dashboard.html', 'src/dashboard-client.ts')),
+    writeFile(
+      'dist/dashboard.html',
+      dashboard.replaceAll('MYFLARE_MARK', 'data:image/svg+xml;base64,' + mark),
+    ),
     writeFile('dist/d1.js', await compile('src/d1-worker.ts')),
     writeFile(
       native + '/dist/index.js',

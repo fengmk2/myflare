@@ -1,1 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><circle cx="24" cy="24" r="11" fill="#ff551c"/><g stroke="#ff551c" stroke-width="3.85"><path d="M24 0v10" transform="rotate(0 24 24)"/><path d="M24 0v10" transform="rotate(20 24 24)"/><path d="M24 0v10" transform="rotate(40 24 24)"/><path d="M24 0v10" transform="rotate(60 24 24)"/><path d="M24 0v10" transform="rotate(80 24 24)"/><path d="M24 0v10" transform="rotate(100 24 24)"/><path d="M24 0v10" transform="rotate(120 24 24)"/><path d="M24 0v10" transform="rotate(140 24 24)"/><path d="M24 0v10" transform="rotate(160 24 24)"/><path d="M24 0v10" transform="rotate(180 24 24)"/><path d="M24 0v10" transform="rotate(200 24 24)"/><path d="M24 0v10" transform="rotate(220 24 24)"/><path d="M24 0v10" transform="rotate(240 24 24)"/><path d="M24 0v10" transform="rotate(260 24 24)"/><path d="M24 0v10" transform="rotate(280 24 24)"/><path d="M24 0v10" transform="rotate(300 24 24)"/><path d="M24 0v10" transform="rotate(320 24 24)"/><path d="M24 0v10" transform="rotate(340 24 24)"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="#ff551c">
+  <path d="M28 1H36V9H28ZM8 9 14 3 20.5 9.5 14.5 15.5ZM56 9 50 3 43.5 9.5 49.5 15.5Z"/>
+  <path d="M21 22a11 11 0 0 1 22 0L32 31Z"/>
+  <path d="M4 23H14L32 38L50 23H60V60H46V43L32 55L18 43V60H4Z"/>
+</svg>
