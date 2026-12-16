@@ -27,6 +27,7 @@ export interface Command {
   port?: number;
   name?: string;
   host?: string;
+  keepOldHost?: boolean;
   bundle?: Bundle;
 }
 
@@ -55,7 +56,9 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
   if ((lstatSync(home).mode & 0o077) !== 0) throw new Error('MYFLARE_HOME must be private (chmod 700): ' + home);
   await checkSocket();
   const db = new DatabaseSync(join(home, 'registry.sqlite'));
+  db.exec('PRAGMA foreign_keys = ON');
   db.exec('CREATE TABLE IF NOT EXISTS apps (name TEXT PRIMARY KEY, host TEXT NOT NULL UNIQUE, current TEXT NOT NULL, previous TEXT)');
+  db.exec('CREATE TABLE IF NOT EXISTS aliases (host TEXT PRIMARY KEY, name TEXT NOT NULL REFERENCES apps(name) ON DELETE CASCADE)');
   // Once protected, losing the launch environment must never reopen socket writes.
   db.exec('CREATE TABLE IF NOT EXISTS gateway_policy (name TEXT PRIMARY KEY)');
   if (access?.deployEmail) db.exec("INSERT OR IGNORE INTO gateway_policy VALUES ('access_required')");
@@ -69,7 +72,9 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
   // Never load release bundles, source files or bindings for a dashboard refresh.
   const inventory = db.prepare('SELECT name, host, previous IS NOT NULL AS rollback FROM apps ORDER BY name');
   const inventoryForName = db.prepare('SELECT host FROM apps WHERE name = ?');
-  const owner = db.prepare('SELECT name FROM apps WHERE host = ? AND name <> ?');
+  // Both primary names and aliases point directly at the app. Moving a route
+  // leaves its runtime, active connections and crash recovery registration intact.
+  const routes = new Map<string, string>();
   const active = new Map<string, Awaited<ReturnType<typeof start>> & { startedAt: number }>();
   const metrics = new GatewayMetrics();
   const startedAt = Date.now();
@@ -81,14 +86,41 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
     return local ? `http://${host}:${port}` : `https://${host}`;
   }
 
+  function checkHost(name: string, host: string) {
+    if (access?.host === host) throw new DeploymentError(409, 'Hostname reserved for the dashboard: ' + host);
+    const owner = routes.get(host);
+    if (owner && owner !== name) throw new DeploymentError(409, 'Hostname already assigned: ' + host);
+  }
+
+  function saveRoute(name: string, host: string, oldHost: string | undefined,
+    options: { keepOldHost?: boolean, release?: string }) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      // Promoting an alias must remove it from the alias table atomically.
+      db.prepare('DELETE FROM aliases WHERE host = ? AND name = ?').run(host, name);
+      if (options.release !== undefined) save.run(name, host, options.release);
+      else db.prepare('UPDATE apps SET host = ? WHERE name = ?').run(host, name);
+      if (options.keepOldHost && oldHost && oldHost !== host) {
+        db.prepare('INSERT INTO aliases(host, name) VALUES (?, ?)').run(oldHost, name);
+      }
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+    if (oldHost && !options.keepOldHost) routes.delete(oldHost);
+    routes.set(host, name);
+  }
+
   function snapshot() {
     const apps = inventory.all().map(row => {
       const host = String(row.host);
-      const runtime = active.get(host);
+      const name = String(row.name);
+      const runtime = active.get(name);
       return {
-        name: String(row.name), host, url: appUrl(host), rollback: Boolean(row.rollback),
+        name, host, url: appUrl(host), rollback: Boolean(row.rollback),
         status: runtime ? 'running' : 'stopped', pid: runtime?.child.pid ?? null,
-        startedAt: runtime?.startedAt ?? null, ...metrics.snapshot(host),
+        startedAt: runtime?.startedAt ?? null, ...metrics.snapshot(name),
       };
     });
     return { apps, startedAt, now: Date.now(), port, domain };
@@ -102,26 +134,26 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
     return task;
   }
 
-  async function halt(host: string) {
-    const running = active.get(host);
-    active.delete(host);
+  async function halt(name: string) {
+    const running = active.get(name);
+    active.delete(name);
     if (running) await stop(running.child);
   }
 
   async function launch(app: App, bundle?: Bundle) {
-    // The exit listener only needs routing keys, not the full release or its assets.
-    const { name, host } = app;
+    // Only capture the stable app name in the exit listener, never the release.
+    const { name } = app;
     const runtime = { ...await start(name, bundle ?? JSON.parse(app.current)), startedAt: Date.now() };
-    active.set(host, runtime);
+    active.set(name, runtime);
     runtime.child.once('exit', () => {
-      if (closing || active.get(host) !== runtime) return;
-      active.delete(host);
+      if (closing || active.get(name) !== runtime) return;
+      active.delete(name);
       console.error(name + ' stopped unexpectedly. Retrying in 3 seconds.');
       setTimeout(() => {
         if (closing) return;
         enqueue(async () => {
           const saved = current.get(name) as unknown as App | undefined;
-          if (saved && !active.has(saved.host)) await launch(saved);
+          if (saved && !active.has(name)) await launch(saved);
         }).catch(console.error);
       }, 3000).unref();
     });
@@ -140,9 +172,6 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
         hostname(target);
       } catch {
         throw new DeploymentError(400, 'Specify a valid hostname or configure a gateway domain.');
-      }
-      if (target === access.host || owner.get(target, name)) {
-        throw new DeploymentError(409, 'This hostname is reserved or already assigned.');
       }
       try {
         await run({ action: 'deploy', name, host: target, bundle }, assertion);
@@ -181,17 +210,28 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
     if (command.action === 'dashboard') return openDashboard(command.port);
     if (command.action === 'list') {
       return (inventory.all() as unknown as Pick<App, 'name' | 'host'>[]).map(app =>
-        [app.name, app.host, active.has(app.host) ? 'running' : 'stopped'].join('\t')
+        [app.name, app.host, active.has(app.name) ? 'running' : 'stopped'].join('\t')
       ).join('\n') || 'No apps deployed.';
     }
     const name = appName(command.name);
-    if (command.action === 'logs' || command.action === 'delete') {
+    if (command.action === 'logs' || command.action === 'delete' || command.action === 'route') {
       const host = inventoryForName.get(name)?.host as string | undefined;
       if (!host) throw new Error('Unknown app: ' + name);
       if (command.action === 'logs') return recentLogs(name);
+      if (command.action === 'route') {
+        if (!command.host) throw new Error('Pass --host to select a hostname.');
+        if (command.keepOldHost !== undefined && typeof command.keepOldHost !== 'boolean') {
+          throw new Error('Invalid keepOldHost flag.');
+        }
+        const target = hostname(command.host);
+        checkHost(name, target);
+        if (target !== host) saveRoute(name, target, host, { keepOldHost: command.keepOldHost });
+        return name + ' is routed to ' + appUrl(target);
+      }
       db.prepare('DELETE FROM apps WHERE name = ?').run(name);
-      await halt(host);
-      metrics.remove(host);
+      for (const [route, owner] of routes) if (owner === name) routes.delete(route);
+      await halt(name);
+      metrics.remove(name);
       return 'Removed ' + name + '. Data retained in ' + join(home, name);
     }
     const old = (command.action === 'rollback' ? lookup : current).get(name) as unknown as App | undefined;
@@ -204,10 +244,7 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
           throw new Error('Pass --host for a new app or set MYFLARE_DOMAIN when starting myflare serve.');
         }
         const host = hostname(requested ?? `${name}.${domain}`);
-        if (access?.host === host) throw new Error('Hostname reserved for the dashboard: ' + host);
-        if (owner.get(host, name)) {
-          throw new Error('Hostname already assigned: ' + host);
-        }
+        checkHost(name, host);
         validateBundle(command.bundle);
         next = { name, host, current: JSON.stringify(command.bundle) };
         break;
@@ -222,13 +259,13 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
       default:
         throw new Error('Unknown command');
     }
-    if (old) await halt(old.host);
+    if (old) await halt(name);
     try {
       await launch(next, command.action === 'deploy' ? command.bundle : undefined);
-      if (command.action !== 'restart') save.run(next.name, next.host, next.current);
-      if (old && old.host !== next.host) metrics.remove(old.host);
+      if (command.action !== 'restart') saveRoute(name, next.host, old?.host, { release: next.current });
+      if (old && old.host !== next.host) metrics.remove(name);
     } catch (error) {
-      await halt(next.host);
+      await halt(name);
       if (old) await launch(old);
       throw error;
     }
@@ -248,7 +285,13 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
       res.writeHead(error instanceof DeploymentError ? error.status : 400).end((error as Error).message);
     }
   });
-  const gateway = createGateway(host => active.get(host)?.port, metrics);
+  const gateway = createGateway(host => {
+    const name = routes.get(host);
+    return name ? active.get(name)?.port : undefined;
+  }, {
+    // All of an app's hostnames share the same dashboard counters.
+    begin: host => metrics.begin(routes.get(host)!),
+  });
   async function shutdown() {
     if (closing) return;
     closing = true;
@@ -262,12 +305,13 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
   }
 
   try {
-    if (access) {
-      if (db.prepare('SELECT 1 FROM apps WHERE host = ?').get(access.host)) {
-        throw new Error('Dashboard hostname already in use by an app: ' + access.host);
-      }
-      await openDashboard();
+    for (const row of db.prepare('SELECT host, name FROM apps UNION ALL SELECT host, name FROM aliases').iterate()) {
+      const host = String(row.host);
+      if (host === access?.host) throw new Error('Dashboard hostname already in use by an app: ' + host);
+      if (routes.has(host)) throw new Error('Duplicate app hostname: ' + host);
+      routes.set(host, String(row.name));
     }
+    if (access) await openDashboard();
     gateway.listen(port, '127.0.0.1');
     await once(gateway, 'listening');
     admin.listen(control);

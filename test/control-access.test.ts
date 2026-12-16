@@ -78,6 +78,10 @@ printf '%s\\n' "$TEST_ASSERTION"
   const result = await cli(...deploy, ...access);
   assert.ok(result.stdout.includes('https://counter.example.test'));
   assert.ok(!(result.stdout + result.stderr).includes(owner));
+  const route = ['route', 'counter', '--host', 'new.example.test', '--keep-old-host'];
+  await assert.rejects(cli(...route), /Cloudflare Access/);
+  await denied({ action: 'route', name: 'counter', host: 'new.example.test' }, await token('viewer@example.com'));
+  await assert.rejects(cli('route', 'counter', '--host', settings.MYFLARE_ACCESS_HOST, ...access), /reserved/);
   for (const action of ['deploy', 'delete', 'rollback', 'restart']) await denied({ action, name: 'counter' });
   for (const assertion of ['invalid', await token('viewer@example.com'), [owner, owner]]) {
     await denied({ action: 'delete', name: 'counter' }, assertion);
@@ -86,12 +90,15 @@ printf '%s\\n' "$TEST_ASSERTION"
   await cli('logs', 'counter');
   assert.ok(Number(new URL((await cli('dashboard', '--no-open')).stdout.trim()).port) > 0);
   await cli('restart', 'counter', ...access);
+  await cli(...route, ...access);
+  assert.match((await cli('list')).stdout, /counter\tnew\.example\.test\trunning/);
 
   // Dropping the environment on restart must not turn an existing registry into an open writer.
   await stop();
   await start(env);
   await denied({ action: 'delete', name: 'counter' });
-  assert.match((await cli('list')).stdout, /counter\tcounter\.example\.test\trunning/);
+  await denied({ action: 'route', name: 'counter', host: 'another.example.test' });
+  assert.match((await cli('list')).stdout, /counter\tnew\.example\.test\trunning/);
   await stop();
   await start(settings);
   await cli('delete', 'counter', ...access);

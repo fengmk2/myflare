@@ -12,6 +12,7 @@ const usage = `Myflare — self-host Workers on your machine
   myflare serve [--port 8787]
   myflare dashboard [--port 8788] [--no-open]
   myflare deploy [directory] [--host <hostname>] [--name <app>] [--void] [--access <origin>]
+  myflare route <app> --host <hostname> [--keep-old-host] [--access <origin>]
   myflare list
   myflare logs <app>
   myflare restart <app> [--access <origin>]
@@ -74,14 +75,17 @@ async function main() {
   const { positionals: [action, target, ...extra], values } = parseArgs({
     options: {
       host: { type: 'string' }, name: { type: 'string' }, port: { type: 'string' },
-      'no-open': { type: 'boolean' }, access: { type: 'string' },
+      'no-open': { type: 'boolean' }, access: { type: 'string' }, 'keep-old-host': { type: 'boolean' },
       void: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
     },
     allowPositionals: true,
   });
   if (!action || values.help) return console.log(usage);
-  if (extra.length || (action !== 'deploy' && (values.host || values.name || values.void)) ||
-      (values.access !== undefined && !['deploy', 'restart', 'rollback', 'delete'].includes(action)) ||
+  if (extra.length || (action !== 'deploy' && (values.name !== undefined || values.void)) ||
+      (action !== 'route' && values['keep-old-host']) ||
+      (action === 'route' && (!target || !values.host)) ||
+      (values.host !== undefined && !['deploy', 'route'].includes(action)) ||
+      (values.access !== undefined && !['deploy', 'route', 'restart', 'rollback', 'delete'].includes(action)) ||
       (!['serve', 'dashboard'].includes(action) && values.port !== undefined) ||
       (action !== 'dashboard' && values['no-open']) || (['serve', 'list', 'dashboard'].includes(action) && target)) {
     throw new Error(usage);
@@ -111,6 +115,10 @@ async function main() {
       const project = await bundle(resolve(target ?? '.'), values.name, values.void);
       return send({ action, host, ...project }, { access: values.access });
     }
+    case 'route':
+      return send({
+        action, name: appName(target), host: hostname(values.host!), keepOldHost: values['keep-old-host'],
+      }, { access: values.access });
     case 'list':
       return send({ action });
     case 'logs':

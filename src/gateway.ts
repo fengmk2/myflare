@@ -22,7 +22,7 @@ function forwardHeaders(headers: http.IncomingHttpHeaders, upgrade = false) {
 
 export function createGateway(
   resolvePort: (hostname: string) => number | undefined,
-  metrics?: GatewayMetrics,
+  metrics?: Pick<GatewayMetrics, 'begin'>,
 ): http.Server {
   function proxy(req: http.IncomingMessage, res: http.ServerResponse, head?: Buffer) {
     let onHeaders: ReturnType<GatewayMetrics['begin']> | undefined;

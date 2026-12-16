@@ -108,6 +108,62 @@ test('reject a wildcard as the server domain', async t => {
   await assert.rejects(fixture(t, '*.example.com'), /Invalid DNS hostname for MYFLARE_DOMAIN/);
 });
 
+test('moving a route preserves the request host, saved release and rollback slot', { timeout: 30_000 }, async t => {
+  const { root, cli, host, call, stop, start } = await fixture(t);
+  const next = 'new.example.test';
+  await writeFile(join(root, 'wrangler.json'), JSON.stringify({
+    name: 'site', main: 'index.js', compatibility_date: '2026-10-01',
+  }));
+  for (const version of ['first', 'second']) {
+    await writeFile(join(root, 'index.js'), `export default {
+      fetch(request) { return new Response('${version} ' + new URL(request.url).host); }
+    };`);
+    await cli('deploy', root, '--host', host);
+  }
+  await rm(join(root, 'index.js'));
+  await cli('route', 'site', '--host', next, '--keep-old-host');
+  const check = async (version: string) => {
+    assert.equal((await cli('list')).stdout.trim(), `site\t${next}\trunning`);
+    for (const domain of [host, next]) {
+      assert.equal(await call('/', 'GET', domain), version + ' ' + domain);
+    }
+  };
+  await check('second');
+  await stop();
+  await start('new-default.test');
+  await check('second');
+  await cli('rollback', 'site');
+  await check('first');
+  await cli('route', 'site', '--host', host);
+  assert.equal(await call('/'), 'first ' + host);
+  await call('/', 'GET', next, 404);
+});
+
+test('route aliases reserve their hostname until the owner is deleted', { timeout: 30_000 }, async t => {
+  const { cli, host, call, stop, start } = await fixture(t);
+  const next = 'new.example.test';
+  const other = 'other.example.test';
+  const deploy = (name: string, domain: string) =>
+    cli('deploy', 'examples/counter', '--name', name, '--host', domain);
+  await deploy('a', host);
+  await deploy('b', other);
+  await assert.rejects(cli('route', 'a', '--host', '*.example.test'), /Invalid DNS hostname/);
+  await assert.rejects(cli('route', 'missing', '--host', next), /Unknown app/);
+  await cli('route', 'a', '--host', next, '--keep-old-host');
+  for (const domain of [host, next]) {
+    await assert.rejects(cli('route', 'b', '--host', domain, '--keep-old-host'), /already assigned/);
+    await assert.rejects(deploy('c', domain), /already assigned/);
+  }
+  await call('/health', 'GET', other);
+  await cli('delete', 'a');
+  for (const domain of [host, next]) await call('/health', 'GET', domain, 404);
+  await stop();
+  await start();
+  await cli('route', 'b', '--host', host);
+  await call('/health', 'GET', other, 404);
+  await call('/health', 'GET', host);
+});
+
 test('private dashboard tracks app traffic and revokes log access on delete', { timeout: 30_000 }, async t => {
   const { cli, host, call, port } = await fixture(t);
   const { stdout } = await cli('dashboard', '--port', String(await freePort()), '--no-open');
@@ -165,9 +221,12 @@ test('shared counter broadcasts to both WebSockets and catches up a reconnecting
   const clients = [new WebSocket(url), new WebSocket(url)];
   try {
     assert.deepEqual(await Promise.all(clients.map(readCount)), [{ count: 0 }, { count: 0 }]);
+    // A route change must leave the original sockets connected to the same running Worker.
+    const next = 'live.example.test';
+    await cli('route', 'counter', '--host', next, '--keep-old-host');
     // Subscribe before the POST, since the broadcast can arrive before its HTTP response.
     const [first, second, response] = await Promise.all([
-      readCount(clients[0]), readCount(clients[1]), call('/api/count', 'POST', host),
+      readCount(clients[0]), readCount(clients[1]), call('/api/count', 'POST', next),
     ]);
     assert.deepEqual(JSON.parse(response), { count: 1 });
     assert.deepEqual([first, second], [{ count: 1 }, { count: 1 }]);
