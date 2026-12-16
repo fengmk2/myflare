@@ -1,8 +1,19 @@
 # Myflare
 
+[myflare.dev](https://myflare.dev/) · [Quickstart](https://myflare.dev/#quickstart) · [Website source](website)
+
 Run Workers, Void apps and persistent services on your Mac or Linux server. Myflare sends HTTP and WebSocket traffic to a separate [workerd](https://workerd.dev/) process for each app, using the request hostname to choose the app.
 
-[Void compatibility lab](examples/void) · [Example Worker](examples/counter)
+## Live examples
+
+The [Myflare homepage](https://myflare.dev/) is a static site served by the same self-hosted gateway as these apps. Each hostname routes to a separate workerd process.
+
+| App | Try it | Source |
+| --- | --- | --- |
+| [Void compatibility lab](https://void-demo.myflare.dev/) | Choose **D1 database** to read a migrated SQLite row, or **Run all** to try the supported features. The **Unsupported** tab explains the remaining gaps. | [Void app](examples/void) |
+| [Shared counter](https://counter.myflare.dev/) | Open two windows. Click **Increment** in one and watch both update over WebSockets. The Durable Object stores the count in SQLite. | [Worker](examples/counter) |
+| [fengmk2’s blog](https://fengmk2.myflare.dev/) | Browse the blog on its own Myflare subdomain. | — |
+| [Native workerd lab](https://native-lab.myflare.dev/api/services/worker-loader) | Inspect a dynamic Worker’s JSON response, then [run the Python example](https://native-lab.myflare.dev/api/services/python) to see a SHA-256 digest computed with Pyodide. | [Native services](examples/native) |
 
 ## Install the CLI
 
@@ -188,7 +199,7 @@ The dashboard refreshes every five seconds while visible. Filter by name, domain
 
 - **Running** means the workerd process has started and is listening. It does not guarantee that public DNS, the tunnel or every route is healthy.
 - **Requests** count completed HTTP responses and successful WebSocket upgrades. The chart groups them by minute over the last 5, 15 or 30 minutes. Server errors count 5xx responses. Latency measures time to response headers, and WebSockets counts open connections.
-- Counters live in memory per hostname. Restarting the gateway, deleting an app or moving it to a new host resets them. Restarting the same app on the same host preserves the counters.
+- Traffic counters live in memory per application and include requests to its aliases. The `route` command preserves them. Restarting the gateway, deleting the app or redeploying it to a different host resets them.
 
 ### Sign in with Cloudflare Access
 
@@ -254,7 +265,7 @@ Each intermediate HTTP 200 confirms the cumulative `received` byte count and `to
 
 ### Local writes on a protected gateway
 
-Enabling remote deployment also locks writes to the local control socket. Myflare records this requirement in the app registry. Local deployments, restarts, rollbacks and deletions require the same administrator's signed Cloudflare Access application token. On the gateway host, use the installed CLI and specify the trusted admin origin explicitly.
+Enabling remote deployment also locks writes to the local control socket. Myflare records this requirement in the app registry. Local deployments, hostname changes, restarts, rollbacks and deletions require the same administrator's signed Cloudflare Access application token. On the gateway host, use the installed CLI and specify the trusted admin origin explicitly.
 
 ```sh
 export MYFLARE_ADMIN=https://admin.example.com
@@ -277,9 +288,10 @@ Run each command from the repository root while the gateway is running.
 | --- | --- |
 | `node dist/cli.js list` | List deployed apps and their hostnames. |
 | `node dist/cli.js logs counter` | Show the tail of the app log. |
+| `node dist/cli.js route counter --host counter.example.com --keep-old-host` | Change the primary hostname and keep the old address as an alias. |
 | `node dist/cli.js restart counter` | Restart the app with its current release. |
 | `node dist/cli.js rollback counter` | Swap the current and previous code releases. State and database schemas stay at their current version. |
-| `node dist/cli.js delete counter` | Stop the app and remove its route. Stored app data remains on disk. |
+| `node dist/cli.js delete counter` | Stop the app and remove its primary hostname and aliases. Stored app data remains on disk. |
 
 Myflare keeps its SQLite registry, app data and private administration socket in `~/.local/share/myflare`. Set `MYFLARE_HOME` to the same absolute path in both terminals to choose another directory. The public app listener only routes to Workers. The CLI uses the local Unix socket. The Access-protected dashboard uses a separate listener.
 
@@ -326,6 +338,16 @@ To publish new apps automatically, add a [wildcard ingress rule](https://develop
 ```
 
 In Cloudflare DNS, create a proxied wildcard CNAME with name `*` and target `<UUID>.cfargotunnel.com`. Use the UUID from the same tunnel. Validate the configuration and restart `cloudflared`. With `MYFLARE_DOMAIN=example.com` on the gateway, each new app can now use `https://<app>.example.com` without another DNS change. Unassigned hostnames return 404.
+
+### Move an existing app to a new domain
+
+Changing `MYFLARE_DOMAIN` sets the default for new apps. Existing apps keep their saved hostnames. Configure DNS and tunnel ingress for the new hostname first. With a gateway and CLI built from this checkout, change the route on the gateway host.
+
+```sh
+node dist/cli.js route counter --host counter.example.com --keep-old-host
+```
+
+On an Access-protected gateway, add `--access "$MYFLARE_ADMIN"` after signing in. The route change preserves the running Worker, open WebSockets, storage and rollback history. The old hostname remains an alias across restarts if you keep its DNS and tunnel rules. Omit `--keep-old-host` to release the former primary hostname. Future updates by app name use the new primary hostname.
 
 ## Scope
 

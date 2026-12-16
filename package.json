@@ -8,7 +8,7 @@
     "type": "git",
     "url": "git+https://github.com/fengmk2/myflare.git"
   },
-  "homepage": "https://github.com/fengmk2/myflare#readme",
+  "homepage": "https://myflare.dev/",
   "bin": {
     "myflare": "./dist/cli.js"
   },
