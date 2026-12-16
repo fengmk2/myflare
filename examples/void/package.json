@@ -25,6 +25,9 @@
     "zod": "4.6.7"
   },
   "overrides": {
+    "@esbuild-kit/core-utils": {
+      "esbuild": "0.25.12"
+    },
     "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4000"
   },
   "engines": {
