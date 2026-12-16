@@ -165,7 +165,7 @@ Myflare registers routes locally. For public HTTPS, set up [wildcard DNS and tun
 
 ## Deploy a Void app
 
-Keep the default Cloudflare target and run the app's normal production build. Myflare reads the [Cloudflare build output](https://void.cloud/guide/deployment) in `.cloudflare/output/v1` using Cloudflare's build output reader. The [example](https://github.com/fengmk2/myflare/tree/main/examples/void) uses Void 1.14.0 and Vite+ 1.11.0. Use Node.js 24.22+ on the 24.x line or 26.12+ for the Void build.
+Keep the default Cloudflare target and run the app's normal production build. Myflare reads the [Cloudflare build output](https://void.cloud/guide/deployment) in `.cloudflare/output/v1` using Cloudflare's build output reader. The [example](https://github.com/fengmk2/myflare/tree/main/examples/void) pins Void and Vite+ in its [package.json](examples/void/package.json). Use Node.js 24.22+ on the 24.x line or 26.12+ for the Void build.
 
 Start the gateway with the demo marker shown above, then run these commands from the repository root.
 
@@ -384,7 +384,7 @@ Edit TypeScript source files and rebuild before deploying. The browser clients a
 
 The published CLI runs on Node.js without Vite+. The agent skill uses Node.js's built-in TypeScript support and can be copied without installing the repository's development dependencies.
 
-Renovate opens dependency update PRs for both projects and refreshes their lockfiles weekly. Review and merge these PRs manually. The [configuration](renovate.json) groups Vite+ with its Vite alias and workerd with the Workers types.
+Renovate waits a day after each release before proposing dependency updates for either project. It also refreshes both lockfiles weekly. Review and merge these PRs manually. The [configuration](renovate.json) groups Vite+ with its Vite alias and workerd with the Workers types.
 
 ## License
 

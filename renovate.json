@@ -3,6 +3,7 @@
   "extends": ["config:recommended"],
   "ignorePaths": ["**/node_modules/**", "**/dist/**", "**/test/**"],
   "automerge": false,
+  "minimumReleaseAge": "1 day",
   "packageRules": [
     {
       "groupName": "Vite+",
