@@ -18,10 +18,10 @@ function verify(dir: string) {
     !isRecord(meta) ||
     meta.name !== 'myflare' ||
     typeof meta.version !== 'string' ||
-    !['0.7.0', '0.8.0', '0.8.1'].includes(meta.version) ||
+    !['0.7.0', '0.8.0', '0.8.1', '0.8.2'].includes(meta.version) ||
     !existsSync(join(dir, 'dist/project.js'))
   ) {
-    throw new Error('Expected a built Myflare 0.7.0, 0.8.0 or 0.8.1 client in ' + dir);
+    throw new Error('Expected a built Myflare 0.7.0, 0.8.0, 0.8.1 or 0.8.2 client in ' + dir);
   }
   return meta.version;
 }
