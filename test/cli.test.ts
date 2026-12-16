@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -162,6 +162,42 @@ test('route aliases reserve their hostname until the owner is deleted', { timeou
   await cli('route', 'b', '--host', host);
   await call('/health', 'GET', other, 404);
   await call('/health', 'GET', host);
+});
+
+test('workerd process names distinguish apps and survive restarts', { timeout: 30_000 }, async t => {
+  const { cli, root, stop } = await fixture(t, 'example.test');
+  const { workerd } = await import('../src/project.ts');
+  const createLink = process.platform === 'linux' ? symlink : link;
+  const canLink = await createLink(workerd, join(root, 'probe')).then(() => true, () => false);
+  const { stdout } = await cli('dashboard', '--port', String(await freePort()), '--no-open');
+  const { origin, hash } = new URL(stdout.trim());
+  const apps = async () => {
+    const response = await fetch(origin + '/api/apps', {
+      headers: { Authorization: 'Bearer ' + hash.slice(1) },
+    });
+    assert.equal(response.status, 200);
+    return (await response.json()).apps as { name: string, pid: number }[];
+  };
+  async function checkNames() {
+    const running = await apps();
+    assert.deepEqual(running.map(app => app.name), ['alpha', 'beta-2']);
+    for (const { name, pid } of running) {
+      const field = process.platform === 'darwin' ? 'ucomm' : 'comm';
+      const ps = async (column: string) => (await promisify(execFile)(
+        'ps', ['-p', String(pid), '-o', column + '='],
+      )).stdout.trim();
+      assert.ok((await ps('args')).startsWith('mf-' + name + ' serve '));
+      if (canLink) assert.equal(await ps(field), 'mf-' + name);
+    }
+  }
+  await cli('deploy', 'examples/counter', '--name', 'alpha');
+  await cli('deploy', 'examples/counter', '--name', 'beta-2');
+  await checkNames();
+  await cli('route', 'alpha', '--host', 'renamed.example.test');
+  await cli('restart', 'beta-2');
+  await checkNames();
+  await stop();
+  assert.deepEqual((await readdir(join(root, 'home'))).filter(entry => entry.startsWith('.runtime-')), []);
 });
 
 test('private dashboard tracks app traffic and revokes log access on delete', { timeout: 30_000 }, async t => {

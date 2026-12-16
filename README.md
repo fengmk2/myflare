@@ -187,6 +187,14 @@ Standard Void apps need no extra file. The [lab](examples/void/README.md) adds [
 
 ## Monitor applications
 
+Find a running app in Activity Monitor or `ps` by searching for `mf-<app>`. For example, the counter runs as `mf-counter`. The name follows the app across hostname changes and restarts. To see the full command even if your OS truncates long names, run the following command on the gateway.
+
+```sh
+ps -ax -o pid=,args= | grep '[m]f-.* serve '
+```
+
+On macOS, Myflare uses a hard link to the installed workerd executable. Linux uses a symbolic link. If the filesystem prevents linking, the command line still shows the app name but the process monitor may show `workerd`. Use the dashboard PID to confirm a match.
+
 With the gateway running, open the read-only dashboard from the same operating system account.
 
 ```sh

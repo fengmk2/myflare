@@ -37,7 +37,8 @@ export function hostname(value: string, option = '--host'): string {
   return value.toLowerCase();
 }
 
-export const workerd = createRequire(import.meta.url).resolve('workerd/bin/workerd');
+// Resolve the native executable even when the package manager leaves bin/workerd as a JS launcher.
+export const workerd: string = createRequire(import.meta.url)('workerd').default;
 
 function readConfig(file: string) {
   const errors: ParseError[] = [];

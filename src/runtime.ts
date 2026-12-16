@@ -1,11 +1,13 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { closeSync, mkdirSync, openSync, readSync, fstatSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  closeSync, fstatSync, linkSync, mkdirSync, mkdtempSync, openSync, readSync, rmSync, symlinkSync, writeFileSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { Readable } from 'node:stream';
 import { applyMigrations, validateMigrations } from './migrations.ts';
-import { home, workerd, type Bundle } from './project.ts';
+import { appName, home, workerd, type Bundle } from './project.ts';
 
 export function recentLogs(name: string) {
   const fd = openSync(join(home, name, 'worker.log'), 'r');
@@ -77,6 +79,46 @@ function workerEnv(name: string, bundle: Bundle) {
   return env;
 }
 
+// macOS gets the process name from the executable itself. A hard link gives
+// each app its own name without copying workerd. Linux also honors symlinks.
+function spawnWorker(name: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, log: number) {
+  const label = 'mf-' + appName(name);
+  const launch = (file: string) => spawn(file, args, {
+    cwd, env, argv0: label,
+    stdio: ['ignore', log, log, 'pipe'],
+  });
+
+  // Only execute a link created in a fresh, private directory for this launch.
+  let dir: string | undefined;
+  const cleanup = () => {
+    if (!dir) return;
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch (error) {
+      console.warn('Failed to remove process link for ' + name, error);
+    }
+  };
+  let executable: string;
+  try {
+    dir = mkdtempSync(join(home, '.runtime-'));
+    executable = join(dir, label);
+    if (process.platform === 'linux') symlinkSync(workerd, executable);
+    else linkSync(workerd, executable);
+  } catch {
+    // For example, hard links cannot cross volumes. Keep the label in ps.
+    cleanup();
+    return launch(workerd);
+  }
+  try {
+    const child = launch(executable);
+    child.once('close', cleanup);
+    return child;
+  } catch (error) {
+    cleanup();
+    throw error;
+  }
+}
+
 export async function start(name: string, bundle: Bundle) {
   validateBundle(bundle);
   const env = workerEnv(name, bundle);
@@ -99,10 +141,7 @@ export async function start(name: string, bundle: Bundle) {
   const log = openSync(join(cwd, 'worker.log'), 'a');
   let child;
   try {
-    child = spawn(workerd, args, {
-      cwd, env,
-      stdio: ['ignore', log, log, 'pipe'],
-    });
+    child = spawnWorker(name, args, cwd, env, log);
   } finally {
     closeSync(log);
   }

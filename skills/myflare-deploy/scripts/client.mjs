@@ -11,8 +11,8 @@ const checkout = resolve(process.env.MYFLARE_CLIENT_DIR ||
 
 function verify(dir) {
   const meta = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
-  if (meta.name !== 'myflare' || !['0.7.0', '0.8.0'].includes(meta.version) || !existsSync(join(dir, 'dist/project.js'))) {
-    throw new Error('Expected a built Myflare 0.7.0 or 0.8.0 client in ' + dir);
+  if (meta.name !== 'myflare' || !['0.7.0', '0.8.0', '0.8.1'].includes(meta.version) || !existsSync(join(dir, 'dist/project.js'))) {
+    throw new Error('Expected a built Myflare 0.7.0, 0.8.0 or 0.8.1 client in ' + dir);
   }
   return meta.version;
 }
