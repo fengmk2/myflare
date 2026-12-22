@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 652" role="img" aria-labelledby="title desc">
+  <title id="title">Myflare on a single host</title>
+  <desc id="desc">App traffic goes through a tunnel to port 8787. Remote administration goes through Cloudflare Access and the tunnel to port 8788. The host CLI uses a private Unix socket. One Rust process manages workerd, optional Local Services, deployments and persistent state.</desc>
+  <defs>
+    <marker id="tip" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">
+      <path fill="#516179" d="M0 0 7 4 0 8Z"/>
+    </marker>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; text-anchor: middle; fill: #172641 }
+      .title { font-size: 22px; font-weight: 700 }
+      .sub { font-size: 17px; fill: #3d5069 }
+      .tag { font-size: 14px; font-weight: 700; letter-spacing: 1.5px }
+      .light { fill: white }
+      .dim { fill: #cbd9ef; font-size: 17px }
+      .local { fill: #006654 }
+      .remote { fill: #9e380c }
+      .arrow { fill: none; stroke: #516179; stroke-width: 2; marker-end: url(#tip) }
+    </style>
+  </defs>
+  <rect width="1040" height="652" rx="20" fill="#fff"/>
+  <rect x="13" y="13" width="668" height="135" rx="16" fill="#fff3e9"/>
+  <text x="347" y="41" class="tag remote">OPTIONAL PUBLIC ENTRY</text>
+  <path d="M347 58V126" stroke="#efc6b2" stroke-width="1.5"/>
+  <text x="186" y="83" class="title">App visitors</text>
+  <text x="186" y="114" class="sub">Cloudflare Tunnel</text>
+  <text x="520" y="83" class="title">Admin browser or agent</text>
+  <text x="520" y="114" class="sub">Cloudflare Access → Tunnel</text>
+  <path d="M13 186Q13 170 29 170H687Q697 170 697 160V29Q697 13 713 13H1011Q1027 13 1027 29V623Q1027 639 1011 639H29Q13 639 13 623Z" fill="#eff5fb" stroke="#b8c8db" stroke-width="1.5"/>
+  <text x="854" y="41" class="tag local">ON YOUR MACHINE</text>
+  <text x="854" y="83" class="title">Host CLI</text>
+  <text x="854" y="114" class="sub">TypeScript on Node.js</text>
+  <path class="arrow" d="M186 128V200"/>
+  <path class="arrow" d="M520 128V200"/>
+  <path class="arrow" d="M854 128V200"/>
+  <rect x="36" y="208" width="968" height="158" rx="14" fill="#172641"/>
+  <path d="M347 229V286M693 229V286M60 301H980" stroke="#506282" stroke-width="1.4"/>
+  <text x="186" y="248" class="title light">App listener</text>
+  <text x="186" y="277" class="dim">127.0.0.1:8787</text>
+  <text x="520" y="248" class="title light">Admin + deploy API</text>
+  <text x="520" y="277" class="dim">127.0.0.1:8788</text>
+  <text x="854" y="248" class="title light">Private Unix socket</text>
+  <text x="854" y="277" class="dim">control.sock</text>
+  <text x="520" y="342" class="title light">One Rust gateway   ·   Routing, access checks, lifecycle and metrics</text>
+  <path class="arrow" d="M186 366V413"/>
+  <path class="arrow" d="M520 366V413"/>
+  <path class="arrow" d="M854 366V413"/>
+  <g fill="#fff" stroke="#94adca" stroke-width="1.5">
+    <rect x="36" y="421" width="300" height="117" rx="12"/>
+    <rect x="370" y="421" width="300" height="117" rx="12" stroke-dasharray="6 4"/>
+    <rect x="704" y="421" width="300" height="117" rx="12"/>
+  </g>
+  <text x="186" y="451" class="tag local">PER AWAKE APP</text>
+  <text x="186" y="485" class="title">workerd</text>
+  <text x="186" y="516" class="sub">HTTP + WebSockets</text>
+  <text x="520" y="451" class="tag local">OPTIONAL</text>
+  <text x="520" y="485" class="title">Local Services</text>
+  <text x="520" y="516" class="sub">Supervisor + sandboxed jobs</text>
+  <text x="854" y="451" class="tag local">SHORT-LIVED</text>
+  <text x="854" y="485" class="title">Release helper</text>
+  <text x="854" y="516" class="sub">Validate, restore, migrate D1</text>
+  <rect x="36" y="559" width="968" height="59" rx="12" fill="#d9e7f5"/>
+  <text x="520" y="595" font-size="19" font-weight="600">Persistent storage   ·   SQLite registry and trends   ·   Per-app files, state and logs</text>
+</svg>

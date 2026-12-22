@@ -108,8 +108,8 @@ export function validateBundle(bundle: unknown): asserts bundle is Bundle {
   validateServices(bundle.services, bundle.assets);
 }
 
-function workerEnv(name: string, bundle: Bundle) {
-  const env: NodeJS.ProcessEnv = { TZ: 'UTC' };
+export function secretKeys(bundle: Bundle) {
+  const keys: Array<string> = [];
   // Only project the declared secrets for this exact app. Never copy the gateway environment.
   const secrets = bundle.config.secrets_store_secrets ?? [];
   if (!Array.isArray(secrets)) {
@@ -120,6 +120,14 @@ function workerEnv(name: string, bundle: Bundle) {
       throw new Error('Invalid secret name');
     }
     const key = secret.secret_name.toUpperCase().replaceAll(/[^A-Z0-9]/g, '_');
+    keys.push(key);
+  }
+  return keys;
+}
+
+function workerEnv(name: string, bundle: Bundle) {
+  const env: NodeJS.ProcessEnv = { TZ: 'UTC' };
+  for (const key of secretKeys(bundle)) {
     const variable = 'MYFLARE_SECRET_' + name + '__' + key;
     const value = process.env[variable];
     if (value === undefined) {
@@ -193,9 +201,7 @@ function spawnWorker(name: string, args: Array<string>, cwd: string, env: NodeJS
   });
 }
 
-export async function start(name: string, bundle: Bundle) {
-  validateBundle(bundle);
-  const env = workerEnv(name, bundle);
+export async function materialize(name: string, bundle: Bundle) {
   const cwd = join(home, name);
   mkdirSync(join(cwd, 'state'), { recursive: true });
   restore(join(cwd, 'public'), bundle.assets);
@@ -214,6 +220,13 @@ export async function start(name: string, bundle: Bundle) {
     await applyMigrations(name, bundle);
     args.push('--data-dir=state', 'wrangler.json');
   }
+  return { args, cwd };
+}
+
+export async function start(name: string, bundle: Bundle) {
+  validateBundle(bundle);
+  const env = workerEnv(name, bundle);
+  const { args, cwd } = await materialize(name, bundle);
   const log = openSync(join(cwd, 'worker.log'), 'a');
   let child;
   try {

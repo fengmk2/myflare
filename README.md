@@ -1,8 +1,10 @@
 # Myflare
 
-[myflare.dev](https://myflare.dev/) · [Quickstart](https://myflare.dev/#quickstart) · [Website source](website)
+[myflare.dev](https://myflare.dev/) · [Architecture](docs/architecture.md) · [Quickstart](https://myflare.dev/#quickstart) · [Website source](website)
 
 Run Workers, Void apps and persistent services on your Mac or Linux server. Myflare sends HTTP and WebSocket traffic to a separate [workerd](https://workerd.dev/) process for each app, using the request hostname to choose the app.
+
+One Rust process handles routing, lifecycle management and the Admin API. The CLI and browser dashboard use TypeScript. [See the architecture diagram](docs/architecture.md) for the request paths, process lifetimes and storage layout.
 
 ## Live examples
 
@@ -17,7 +19,7 @@ The [Myflare homepage](https://myflare.dev/) is a static site served by the same
 
 ## Install the CLI
 
-Use Node.js 24.11 or later and [pnpm](https://pnpm.io/installation) on macOS or Linux. Start the local gateway in one terminal.
+Use Node.js 24.11 or later and [pnpm](https://pnpm.io/installation) on macOS or Linux. Starting with 0.11.0, release packages include native gateways for macOS and glibc Linux on arm64 and x64. Start the local gateway in one terminal.
 
 ```sh
 pnpm add -g myflare
@@ -61,7 +63,7 @@ To publish from the browser, run `node "$MF" pack . --void --name weather --out 
 
 ## Run the counter locally
 
-Install [Vite+](https://viteplus.dev/guide/) and use Node.js 24.11 or later on macOS or Linux. Clone the repository and start the gateway in one terminal. The install step builds the CLI and the bundled examples.
+Install [Vite+](https://viteplus.dev/guide/), Node.js 24.11 or later, [Rust and Cargo](https://rustup.rs/) 1.89 or later and a C compiler on macOS or Linux. Clone the repository and start the gateway in one terminal. The install step builds the CLI and the bundled examples.
 
 ```sh
 git clone https://github.com/fengmk2/myflare.git
@@ -256,7 +258,7 @@ History starts when the upgraded gateway runs. Once a minute and on graceful shu
 
 ### Monitor the gateway and Admin
 
-Select **Gateway + Admin** under **Overview** to chart the shared Node.js process. CPU is the change in process CPU time divided by elapsed time. RSS measures this process alone. Worker and Local Service usage stays with each application.
+Select **Gateway + Admin** under **Overview** to chart the shared Rust gateway process. CPU is the change in process CPU time divided by elapsed time. RSS measures this process alone. Worker and Local Service usage stays with each application.
 
 Requests, 5xx responses and average time to finish a response in this view cover Admin traffic, including dashboard page loads, deployments and service controls. Access denials and successful inventory, log and trend polls are excluded. These readings use the same retention and dashboard authorization at `GET /api/gateway/trends?range=24h`. They never enter application counts or traffic totals. A stopped gateway cannot serve its own dashboard. Use an external uptime check for outage alerts.
 
@@ -414,13 +416,17 @@ Myflare runs trusted apps on one machine. It provides no multi-tenant security b
 
 ## Development
 
-Use [Vite+](https://viteplus.dev/guide/) for development. The root project and the standalone [Void demo](examples/void) both pin pnpm through `packageManager`, keep separate `pnpm-lock.yaml` files, and use the [Cloudflare Oxlint preset for Vite+](https://github.com/cloudflare/oxlint-config#vite). Run the following commands from the repository root.
+Use [Vite+](https://viteplus.dev/guide/) for development, plus Rust 1.89 or later, Cargo and a C compiler for the [gateway](gateway). The root project and the standalone [Void demo](examples/void) both pin pnpm through `packageManager`, keep separate `pnpm-lock.yaml` files, and use the [Cloudflare Oxlint preset for Vite+](https://github.com/cloudflare/oxlint-config#vite). Run the following commands from the repository root.
 
 ```sh
 vp install --frozen-lockfile
 vp check
 vp run typecheck
 vp test run
+cargo fmt --manifest-path gateway/Cargo.toml -- --check
+cargo clippy --locked --manifest-path gateway/Cargo.toml --all-targets -- -D warnings
+MYFLARE_NODE=$(node -p 'process.execPath') MYFLARE_WORKERD=$(node -p 'require("workerd").default') \
+  cargo test --release --locked --manifest-path gateway/Cargo.toml
 vp run build
 ```
 
@@ -428,20 +434,20 @@ vp run build
 | --------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `vp check`            | Check formatting, lint rules and TypeScript diagnostics. Use `vp fmt` to format and `vp lint` to run only Oxlint. |
 | `vp test run`         | Build the CLI and run the Vitest integration suite against real workerd processes.                                |
-| `vp pack`             | Build the CLI, dashboard, migration runner, counter and native example.                                           |
+| `vp pack`             | Build the host gateway, CLI, dashboard, helpers and examples.                                                     |
 | `vp dev` / `vp build` | Preview or build the [website](website).                                                                          |
 | `vp run build`        | Build the CLI and the website together.                                                                           |
 | `vp pm pack`          | Create a local npm tarball for installation tests.                                                                |
 
-Edit TypeScript source files and rebuild before deploying. The browser clients and Worker scripts are compiled to JavaScript in ignored `dist/` directories. The native example keeps its Python entry point to exercise Pyodide. To run the Void example independently, follow [its setup and checks](examples/void/README.md).
+Edit TypeScript or Rust source files and rebuild before deploying. Local builds include the gateway for the build machine. The browser clients and Worker scripts are compiled to JavaScript in ignored `dist/` directories. The native example keeps its Python entry point to exercise Pyodide. To run the Void example independently, follow [its setup and checks](examples/void/README.md).
 
-The published CLI runs on Node.js without Vite+. The agent skill uses Node.js's built-in TypeScript support and can be copied without installing the repository's development dependencies.
+The published CLI requires Node.js. Vite+, Rust and Cargo are only needed to build from source. The agent skill uses Node.js's built-in TypeScript support and can be copied without installing the repository's development dependencies.
 
 Renovate waits a day after each release before proposing dependency updates for either project. It also refreshes both lockfiles weekly. Review and merge these PRs manually. The [configuration](renovate.json) groups Vite+ with its Vite alias and workerd with the Workers types.
 
 ## Publish the CLI
 
-Merge the stable version bump in `package.json` into `main`. Open [Publish to npm](https://github.com/fengmk2/myflare/actions/workflows/publish.yml), choose **Run workflow** on `main` and enter the exact version without a leading `v`. The workflow checks the version, runs the test suite and builds the package on macOS. A separate job verifies the tarball checksum and publishes it as `latest` with provenance.
+Keep the version in `package.json`, `gateway/Cargo.toml` and `gateway/Cargo.lock` in sync and merge the stable version bump into `main`. Open [Publish to npm](https://github.com/fengmk2/myflare/actions/workflows/publish.yml), choose **Run workflow** on `main` and enter the exact version without a leading `v`. The workflow checks the version, builds the four native binaries on their respective platforms, runs the integration tests on Apple silicon and verifies the executable files in the final tarball. A separate job verifies the tarball checksum and publishes it as `latest` with provenance.
 
 The npm trusted publisher is bound to `fengmk2/myflare`, `publish.yml` and the `npm-publish` GitHub environment. Only the publish job requests an OIDC token. Keep the environment restricted to the `main` branch. No npm token is required in GitHub secrets.
 

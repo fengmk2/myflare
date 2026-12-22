@@ -1,4 +1,6 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { chmod, copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { transformWithOxc } from 'vite-plus';
 
 // Compile the standalone scripts that workerd embeds in HTML or reads from disk.
@@ -18,7 +20,23 @@ async function page(template: string, client: string) {
   return html.replace(marker, () => code.replaceAll('</script', String.raw`<\/script`));
 }
 
+async function buildGateway() {
+  await promisify(execFile)('cargo', [
+    'build',
+    '--release',
+    '--locked',
+    '--manifest-path',
+    'gateway/Cargo.toml',
+    '--target-dir',
+    'gateway/target',
+  ]);
+  const output = 'dist/myflare-gateway-' + process.platform + '-' + process.arch;
+  await copyFile('gateway/target/release/myflare-gateway', output);
+  await chmod(output, 0o755);
+}
+
 export async function buildAssets() {
+  await buildGateway();
   const counter = 'examples/counter';
   const native = 'examples/native';
   await Promise.all([

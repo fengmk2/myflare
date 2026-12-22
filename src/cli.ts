@@ -1,9 +1,20 @@
 #!/usr/bin/env node
 import { execFile } from 'node:child_process';
+import { accessSync, constants } from 'node:fs';
 import { request } from 'node:http';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
-import { appName, bundle, control, hostname, collectServices, serviceDigest } from './project.ts';
+import {
+  appName,
+  bundle,
+  control,
+  home,
+  hostname,
+  collectServices,
+  serviceDigest,
+  workerd,
+} from './project.ts';
 import { maxPackageBytes } from './limits.ts';
 import type { Command } from './server.ts';
 
@@ -163,6 +174,36 @@ async function main() {
       const port = Number(values.port ?? 8787);
       if (!Number.isInteger(port) || port < 1 || port > 65_535) {
         throw new Error('Invalid port');
+      }
+      if (process.env.MYFLARE_GATEWAY !== 'node') {
+        if (!process.execve) {
+          throw new Error('The native gateway requires Node.js 24.11+ on macOS or Linux.');
+        }
+        const file = fileURLToPath(
+          new URL('./myflare-gateway-' + process.platform + '-' + process.arch, import.meta.url),
+        );
+        try {
+          accessSync(file, constants.X_OK);
+        } catch {
+          throw new Error(
+            'Missing executable gateway for ' +
+              process.platform +
+              '/' +
+              process.arch +
+              '. Rebuild from source or set MYFLARE_GATEWAY=node.',
+          );
+        }
+        process.execve(file, ['myflare-gateway', String(port)], {
+          ...process.env,
+          // On macOS the system allocator can cache multiple freed, release-sized
+          // buffers. Limit the override to the gateway and respect operator settings.
+          ...(process.platform === 'darwin'
+            ? { MallocLargeCache: process.env.MallocLargeCache ?? '0' }
+            : null),
+          MYFLARE_NODE: process.execPath,
+          MYFLARE_WORKERD: workerd,
+          MYFLARE_HOME: home,
+        });
       }
       const { serve } = await import('./server.ts');
       return serve(port);

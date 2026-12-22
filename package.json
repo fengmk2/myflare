@@ -1,6 +1,6 @@
 {
   "name": "myflare",
-  "version": "0.10.2",
+  "version": "0.11.0",
   "description": "Run Workers, Void apps, D1, KV, R2 and more on your own machine with workerd.",
   "homepage": "https://myflare.dev/",
   "license": "MIT",

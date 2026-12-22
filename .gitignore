@@ -17,3 +17,5 @@ coverage/
 
 # Local packaging checks
 *.tgz
+
+/gateway/target/

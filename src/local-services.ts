@@ -94,6 +94,7 @@ function runProcess(job: Job, log: (message: string) => void, test: boolean) {
 class Instance {
   service: Service;
   port: number;
+  readonly digest: string;
   status: Status = 'stopped';
   startedAt: number | null = null;
   restarts = 0;
@@ -104,6 +105,7 @@ class Instance {
   failures = 0;
   constructor(service: Service, port: number) {
     this.service = service;
+    this.digest = serviceDigest(service.app, service.name, service.spec);
     this.port = port;
   }
   log(message: string) {
@@ -113,7 +115,7 @@ class Instance {
     }
   }
   snapshot() {
-    const { app, name, spec } = this.service;
+    const { name, spec } = this.service;
     return {
       name,
       runtime: spec.runtime,
@@ -121,7 +123,7 @@ class Instance {
       pid: this.run?.child.pid ?? null,
       startedAt: this.startedAt,
       restarts: this.restarts,
-      sha256: serviceDigest(app, name, spec),
+      sha256: this.digest,
       selfTest: spec.selfTest === true,
     };
   }
@@ -289,6 +291,7 @@ export class LocalServices {
     services: Record<string, ServiceSpec> | undefined,
     restoring: boolean,
     workerPort: number,
+    history?: Array<{ name: string; restarts: number; events: Array<string> }>,
   ) {
     const previous = this.dormant.get(app);
     this.dormant.delete(app);
@@ -301,8 +304,9 @@ export class LocalServices {
       // The relay and probes use this app's loopback listener, even during
       // startup. They never enter the public request queue or hold a lease.
       const service = new Instance({ app, host, name, spec }, workerPort);
-      service.events = previous?.events.get(name) ?? [];
-      service.restarts = previous?.items.find((item) => item.name === name)?.restarts ?? 0;
+      const saved = history?.find((entry) => entry.name === name);
+      service.events = previous?.events.get(name) ?? saved?.events ?? [];
+      service.restarts = previous?.items.find((item) => item.name === name)?.restarts ?? saved?.restarts ?? 0;
       group.set(name, service);
       if (!this.enabled) {
         service.status = 'blocked';
@@ -380,6 +384,16 @@ export class LocalServices {
     if (group) {
       await Promise.all([...group.values()].map((service) => service.stop()));
     }
+  }
+  // Private supervisor pipe only. Busy paths and event buffers are never
+  // included in the dashboard or the CLI's service inventory.
+  supervisorState(app: string) {
+    return [...(this.byApp.get(app)?.values() ?? [])].map((item) => ({
+      ...item.snapshot(),
+      testPid: item.test?.child.pid,
+      busyFile: item.run?.busy,
+      events: item.events,
+    }));
   }
   processRoots(app: string) {
     const roots = [];

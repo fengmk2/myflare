@@ -6,7 +6,7 @@ import { defineConfig } from 'vite-plus';
 import type { PackUserConfig } from 'vite-plus/pack';
 
 export const pack: PackUserConfig = {
-  entry: ['src/cli.ts', 'src/project.ts', 'src/server.ts'],
+  entry: ['src/cli.ts', 'src/project.ts', 'src/server.ts', 'src/release-helper.ts', 'src/service-bridge.ts'],
   format: 'esm',
   platform: 'node',
   target: 'node24',

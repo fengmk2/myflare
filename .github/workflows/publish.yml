@@ -17,20 +17,32 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
+  # The macOS arm64 binary is built locally by the CLI's integration tests.
+  native:
     if: github.ref == 'refs/heads/main' && github.repository == 'fengmk2/myflare'
-    runs-on: macos-15
-    timeout-minutes: 15
+    strategy:
+      matrix:
+        include:
+          - runner: macos-15-intel
+            target: darwin-x64
+            host: x86_64-apple-darwin
+          - runner: ubuntu-24.04
+            target: linux-x64
+            host: x86_64-unknown-linux-gnu
+          - runner: ubuntu-24.04-arm
+            target: linux-arm64
+            host: aarch64-unknown-linux-gnu
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
     outputs:
-      sha512: ${{ steps.pack.outputs.sha512 }}
+      darwin_x64: ${{ steps.gateway.outputs.darwin_x64 }}
+      linux_x64: ${{ steps.gateway.outputs.linux_x64 }}
+      linux_arm64: ${{ steps.gateway.outputs.linux_arm64 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '26'
-          package-manager-cache: false
       - name: Verify package and version
         env:
           VERSION: ${{ inputs.version }}
@@ -40,25 +52,96 @@ jobs:
             if (pkg.name !== "myflare" || pkg.version !== process.env.VERSION ||
                 !/^\d+\.\d+\.\d+$/.test(pkg.version)) throw Error("Check the package name and version");
           '
+      - name: Build native gateway
+        id: gateway
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          HOST_TRIPLE: ${{ matrix.host }}
+        run: |
+          rustc -vV | grep -Fx "host: $HOST_TRIPLE"
+          cargo build --release --locked --manifest-path gateway/Cargo.toml
+          file="myflare-gateway-$TARGET"
+          cp gateway/target/release/myflare-gateway "$file"
+          digest=$(shasum -a 512 "$file" | cut -d ' ' -f 1)
+          echo "${TARGET//-/_}=$digest" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gateway-${{ matrix.target }}-${{ github.sha }}
+          path: myflare-gateway-${{ matrix.target }}
+          if-no-files-found: error
+          retention-days: 7
+
+  build:
+    needs: native
+    runs-on: macos-15
+    timeout-minutes: 30
+    outputs:
+      sha512: ${{ steps.pack.outputs.sha512 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          package-manager-cache: false
       - name: Install locked dependencies
         run: |
           npm install --global --ignore-scripts "$(node -p 'require("./package.json").packageManager')"
           pnpm install --frozen-lockfile --ignore-scripts
       - name: Check, test and build
+        shell: bash
         run: |
+          rustc -vV | grep -Fx 'host: aarch64-apple-darwin'
           pnpm exec vp check
           pnpm run typecheck
           pnpm test
+          MYFLARE_NODE=$(node -p 'process.execPath') MYFLARE_WORKERD=$(node -p 'require("workerd").default') \
+            cargo test --release --locked --manifest-path gateway/Cargo.toml
           pnpm run build
-      - name: Pack the tested CLI
+          cmp gateway/target/release/myflare-gateway dist/myflare-gateway-darwin-arm64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: gateway-*-${{ github.sha }}
+          path: native
+      - name: Verify and install the other native gateways
+        env:
+          DARWIN_X64: ${{ needs.native.outputs.darwin_x64 }}
+          LINUX_X64: ${{ needs.native.outputs.linux_x64 }}
+          LINUX_ARM64: ${{ needs.native.outputs.linux_arm64 }}
+        run: |
+          install_gateway() {
+            file="myflare-gateway-$1"
+            binary="native/gateway-$1-$GITHUB_SHA/$file"
+            echo "$2  $binary" | shasum -a 512 --check
+            install -m 755 "$binary" "dist/$file"
+          }
+          install_gateway darwin-x64 "$DARWIN_X64"
+          install_gateway linux-x64 "$LINUX_X64"
+          install_gateway linux-arm64 "$LINUX_ARM64"
+      - name: Pack the CLI and verify all four executable gateways
         id: pack
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
         run: |
           npm pack --ignore-scripts
-          echo "sha512=$(shasum -a 512 myflare-*.tgz | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          package="myflare-$VERSION.tgz"
+          unpacked=$(mktemp -d)
+          tar -xzf "$package" -C "$unpacked"
+          for target in darwin-arm64 darwin-x64 linux-arm64 linux-x64; do
+            file="dist/myflare-gateway-$target"
+            test -x "$unpacked/package/$file"
+            cmp "$file" "$unpacked/package/$file"
+          done
+          digest=$(shasum -a 512 "$package" | cut -d ' ' -f 1)
+          echo "sha512=$digest" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: npm-package
-          path: myflare-*.tgz
+          name: npm-package-${{ github.sha }}
+          path: myflare-${{ inputs.version }}.tgz
           if-no-files-found: error
           retention-days: 7
 
@@ -78,7 +161,7 @@ jobs:
           registry-url: https://registry.npmjs.org
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: npm-package
+          name: npm-package-${{ github.sha }}
       - name: Verify and publish via npm Trusted Publishing
         env:
           VERSION: ${{ inputs.version }}
