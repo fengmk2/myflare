@@ -1,5 +1,5 @@
 overrides:
-  '@esbuild-kit/core-utils>esbuild': 0.25.12
+  '@esbuild-kit/core-utils>esbuild': 0.28.2
   vite: npm:@voidzero-dev/vite-plus-core@8.4.2000
 
 allowBuilds:
