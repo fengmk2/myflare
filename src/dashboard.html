@@ -179,6 +179,19 @@
       .title p {
         margin-top: 6px;
       }
+      #gateway-usage {
+        margin-top: 6px;
+        font-size: 13px;
+        color: #455162;
+        flex-wrap: wrap;
+        gap: 5px;
+      }
+      #gateway-usage:hover {
+        color: #b64412;
+      }
+      #gateway-usage svg {
+        color: #dc561b;
+      }
       .controls {
         gap: 9px;
       }
@@ -269,6 +282,36 @@
         margin-bottom: 20px;
         padding: 20px 23px;
       }
+      .trend-bar,
+      .trend-bar .controls {
+        flex-wrap: wrap;
+      }
+      .trend-bar select {
+        height: 31px;
+        max-width: 230px;
+        padding-inline: 8px;
+      }
+      #trend-caption {
+        margin-top: 12px;
+        font-size: 12px;
+        display: flex;
+        justify-content: space-between;
+        gap: 5px;
+        flex-wrap: wrap;
+      }
+      #reading {
+        color: var(--ink);
+        font-weight: 550;
+      }
+      #gateway-note {
+        padding-top: 10px;
+        font-size: 12px;
+      }
+      #view-trends {
+        color: #b64412;
+        font-size: 13px;
+        margin-block: 12px 4px;
+      }
       .ranges {
         display: flex;
         border: 1px solid var(--line);
@@ -287,10 +330,12 @@
         background: #eff1f5;
       }
       #plot {
-        height: 124px;
-        margin: 26px 0 25px 39px;
+        height: 144px;
+        margin: 21px 8px 25px 44px;
         position: relative;
         border-bottom: 1px solid var(--line);
+        touch-action: pan-y;
+        cursor: crosshair;
       }
       .gridline {
         position: absolute;
@@ -311,6 +356,19 @@
         position: relative;
         justify-content: space-evenly;
       }
+      #plot .series {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        stroke: #f56627;
+        stroke-width: 2;
+        overflow: visible;
+        pointer-events: none;
+      }
+      .series path {
+        vector-effect: non-scaling-stroke;
+      }
       .bucket {
         flex: 1;
         display: flex;
@@ -319,8 +377,8 @@
         min-width: 0;
         position: relative;
       }
-      .bucket:hover {
-        background: #fff6ed;
+      .bucket.current {
+        background: #ffebdf;
       }
       .bucket i {
         width: 65%;
@@ -328,8 +386,28 @@
         background: #ff783f;
         border-radius: 4px 4px 0 0;
       }
-      .bucket:hover i {
+      .bucket.current i {
         background: #e45319;
+      }
+      .samples .bucket.current {
+        background: linear-gradient(
+          to right,
+          transparent calc(50% - 1px),
+          #f5662777 50%,
+          transparent calc(50% + 1px)
+        );
+      }
+      .samples .bucket i {
+        display: none;
+        position: absolute;
+        width: 7px;
+        height: 7px;
+        transform: translateY(50%);
+        border-radius: 50%;
+      }
+      .samples .bucket.current i,
+      .samples .bucket i.isolated {
+        display: block;
       }
       .bucket span {
         position: absolute;
@@ -338,27 +416,10 @@
         font-size: 11px;
         white-space: nowrap;
       }
-      .bucket::after {
-        display: none;
-        position: absolute;
-        bottom: 75%;
-        background: var(--ink);
-        color: white;
-        font-size: 12px;
-        border-radius: 6px;
-        padding: 5px 9px;
-        z-index: 1;
-        white-space: nowrap;
-        content: attr(aria-label);
-      }
-      .bucket:hover::after,
-      .bucket:focus-visible::after {
-        display: block;
-      }
-      .bucket:nth-child(-n + 4)::after {
+      .bucket:first-child span {
         left: 0;
       }
-      .bucket:nth-last-child(-n + 4)::after {
+      .bucket:last-child span {
         right: 0;
       }
       #quiet {
@@ -369,11 +430,9 @@
         color: var(--muted);
         background: #ffffffbf;
         pointer-events: none;
-      }
-      .traffic .muted {
-        margin-left: 9px;
-        font-size: 12px;
-        font-weight: 400;
+        font-size: 13px;
+        padding: 0 8px;
+        text-align: center;
       }
       .apps {
         overflow: hidden;
@@ -1039,25 +1098,31 @@
         .measure svg {
           width: 13px;
         }
-        .traffic .muted {
-          display: none;
+        .trend-bar .controls,
+        .ranges {
+          width: 100%;
+          gap: 4px;
+        }
+        .trend-bar select {
+          min-width: 0;
+          max-width: none;
+          flex: 1;
+        }
+        .trend-bar .controls:has(#trend-metric:not([hidden])) h2 {
+          flex-basis: 100%;
+          margin-bottom: 5px;
+        }
+        #trend-caption {
+          flex-direction: column;
         }
         .ranges button {
-          padding-inline: 7px;
+          flex: 1;
+          justify-content: center;
+          padding-inline: 1px;
         }
         #plot {
-          height: 105px;
-          margin-left: 30px;
-          margin-right: 8px;
-        }
-        .bucket:first-child span {
-          left: 0;
-        }
-        .bucket:last-child span {
-          right: 0;
-        }
-        .bucket::after {
-          display: none !important;
+          height: 126px;
+          margin-inline: 37px 0;
         }
         .title .controls {
           flex-wrap: wrap;
@@ -1156,6 +1221,10 @@
           <div>
             <h1>Overview</h1>
             <p id="uptime" class="muted"></p>
+            <button id="gateway-usage" hidden title="View gateway and Admin trends">
+              <svg><use href="#pulse" /></svg>Gateway + Admin <span></span>
+              <svg><use href="#arrow" /></svg>
+            </button>
           </div>
           <div class="controls">
             <button class="control" id="auto" aria-pressed="true">
@@ -1201,15 +1270,38 @@
             ><strong id="sockets"></strong>
           </div>
         </div>
-        <section class="panel traffic">
-          <div class="spread">
-            <h2>Traffic<span class="muted">Requests per minute</span></h2>
-            <div class="ranges" aria-label="Traffic window" role="group">
-              <button data-range="5">5m</button><button data-range="15">15m</button
-              ><button data-range="30" aria-pressed="true">30m</button>
+        <section class="panel traffic" aria-labelledby="trend-title">
+          <div class="spread trend-bar">
+            <div class="controls">
+              <h2 id="trend-title">Trends</h2>
+              <select id="trend-app" aria-label="Application for trends">
+                <option value="">All applications</option>
+                <option value="@gateway">Gateway + Admin</option>
+              </select>
+              <select id="trend-metric" aria-label="Trend metric" hidden>
+                <option value="requests">Requests</option>
+                <option value="errors">Server errors (5xx)</option>
+                <option value="avgMs">Avg latency</option>
+                <option value="cpuPercent">CPU</option>
+                <option value="rssKiB">Memory (RSS)</option>
+              </select>
+            </div>
+            <div class="ranges" aria-label="Trend window" role="group">
+              <button data-range="5m">5m</button>
+              <button data-range="15m">15m</button>
+              <button data-range="30m" aria-pressed="true">30m</button>
+              <button data-range="1h" hidden>1h</button>
+              <button data-range="24h" hidden>24h</button>
+              <button data-range="7d" hidden>7d</button>
+              <button data-range="30d" hidden>30d</button>
             </div>
           </div>
-          <div id="plot" role="group" aria-label="Requests per minute"></div>
+          <div id="trend-caption" class="muted"><span id="interval"></span><span id="reading"></span></div>
+          <div id="plot" role="slider" tabindex="0" aria-label="Inspect trend" aria-valuemin="0"></div>
+          <p id="gateway-note" class="muted" hidden>
+            CPU and memory cover the shared gateway and Admin process. Traffic and latency cover Admin only.
+            Successful monitoring polls are excluded.
+          </p>
         </section>
         <section class="panel apps">
           <div class="spread tablebar">
@@ -1292,6 +1384,9 @@
           <span id="mode" class="muted"></span>
         </div>
         <p id="reason"></p>
+        <button id="view-trends">
+          <svg><use href="#pulse" /></svg>View trends
+        </button>
         <section id="resources" aria-labelledby="resources-title">
           <div class="spread">
             <h3 id="resources-title">Resources</h3>

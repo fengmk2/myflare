@@ -155,9 +155,20 @@ test('counts completed requests by host and minute using time to headers', { tim
     minutes: [...Array(27).fill(0), 2, 0, 1],
   });
   assert.equal(metrics.snapshot('other.test').avgMs, 70);
+  assert.deepEqual(
+    metrics.pending('app.test').map(({ at, requests, totalMs, errors }) => [at, requests, totalMs, errors]),
+    [
+      [now - 120_000, 2, 30, 0],
+      [now, 1, 30, 1],
+    ],
+  );
+  assert.equal(metrics.pending().length, 3);
+  metrics.clearPending();
+  assert.deepEqual(metrics.pending(), []);
   now += 28 * 60_000;
   assert.deepEqual(metrics.snapshot('app.test').minutes, [0, 1, ...Array(28).fill(0)]);
   await respond('app.test', 200, 40);
+  assert.equal(metrics.pending('app.test')[0].totalMs, 40);
   assert.deepEqual(metrics.snapshot('app.test').minutes, [0, 1, ...Array(27).fill(0), 1]);
   now += 60 * 60_000;
   assert.deepEqual(metrics.snapshot('app.test').minutes, Array(30).fill(0));
@@ -186,7 +197,9 @@ test('a removed hostname ignores late responses from the previous app', { timeou
   await once(late, 'end');
   assert.equal(metrics.snapshot('app.test').requests, 1);
   assert.equal(metrics.snapshot('app.test').errors, 0);
+  assert.equal(metrics.pending('app.test')[0].requests, 1);
   metrics.remove('app.test');
+  assert.deepEqual(metrics.pending(), []);
   assert.deepEqual(metrics.snapshot('app.test'), {
     requests: 0,
     errors: 0,

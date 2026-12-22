@@ -1,9 +1,26 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { test } from 'vite-plus/test';
-import { appResources, measure, ProcessMonitor } from '../src/process-monitor.ts';
+import { test, vi } from 'vite-plus/test';
+import { appResources, measure, ProcessMonitor, GatewayMonitor } from '../src/process-monitor.ts';
 import type { ProcessInfo } from '../src/service-budget.ts';
+
+test('gateway CPU measurements exclude children and separate live and history intervals', () => {
+  let now = 0;
+  let user = 0;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  vi.spyOn(process, 'cpuUsage').mockImplementation(() => ({ user, system: 0 }));
+  const live = new GatewayMonitor();
+  const history = new GatewayMonitor();
+  now = 5000;
+  user = 6_000_000;
+  assert.equal(live.sample().cpuPercent, 120);
+  now = 60_000;
+  assert.equal(live.sample().cpuPercent, 0);
+  assert.equal(history.sample().cpuPercent, 10);
+  assert.equal(history.sample().processes, 1);
+  assert.ok(history.sample().rssKiB > 0);
+});
 
 function child() {
   return spawn(process.execPath, ['-e', "console.log('ready'); setTimeout(()=>{}, 20000)"], {

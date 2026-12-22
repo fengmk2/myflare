@@ -235,9 +235,30 @@ The dashboard refreshes every five seconds while visible. Filter by name, domain
 
 - **Sleeping** means traffic can wake the application. **Starting** and **Stopping** show transitions. **Stopped** can signal a startup failure. Older remote deployment clients see inactive applications as stopped. Send `Myflare-Status-Version: 2` to the remote `GET /api/apps` endpoint to request the full lifecycle states.
 - **Running** means the workerd process has started and is listening. It does not guarantee that public DNS, the tunnel or every route is healthy.
-- **CPU** and **Memory (RSS)** include the Worker, active Local Services, self-tests and their descendants. Open an app to see the breakdown. CPU uses the operating system's `ps` percentage, where 100% represents one core. The system's averaging period can differ from the dashboard refresh interval. RSS sums resident memory and may count shared pages more than once. A dash means the process is asleep, stopped or unavailable. Only authenticated inventory requests trigger these samples. Reading them never wakes an app.
-- **Requests** count completed HTTP responses and successful WebSocket upgrades. The chart groups them by minute over the last 5, 15 or 30 minutes. Server errors count 5xx responses. Latency measures time to response headers after the app is ready, and WebSockets counts open connections.
-- Traffic counters live in memory per application and include requests to its aliases. The `route` command preserves them. Restarting the gateway, deleting the app or redeploying it to a different host resets them.
+- **CPU** and **Memory (RSS)** include the Worker, active Local Services, self-tests and their descendants. Open an app to see the breakdown. CPU uses the operating system's `ps` percentage, where 100% represents one core. The system's averaging period can differ from the dashboard refresh interval. RSS sums resident memory and may count shared pages more than once. A dash means the process is asleep, stopped or unavailable.
+- **Requests** count completed HTTP responses and successful WebSocket upgrades. Server errors count 5xx responses. Latency measures time to response headers after the app is ready, and WebSockets counts open connections.
+- The summary, application list and **All applications** traffic chart use in-memory counters, including traffic to aliases. The `route` command preserves them. Restarting the gateway, deleting an app or redeploying it to a different host resets its counters.
+
+### Explore application trends
+
+Choose an application in **Trends** or open its details and select **View trends**. Switch between requests, 5xx responses, average latency, CPU and memory. Hover, tap or use the arrow keys on the chart to inspect an interval in your local time. The rightmost interval is still in progress.
+
+| Time window        | Interval   |
+| ------------------ | ---------- |
+| 5m, 15m, 30m or 1h | 1 minute   |
+| 24h                | 15 minutes |
+| 7d                 | 1 hour     |
+| 30d                | 6 hours    |
+
+The gateway collects history even when the dashboard is closed. Request and error counts are summed, and latency is averaged across requests. CPU and RSS are sampled once a minute for running apps and averaged over available samples. Sleeping apps stay asleep. Missing samples leave gaps, so a short-lived process can have requests but no resource readings.
+
+History starts when the upgraded gateway runs. Once a minute and on graceful shutdown it saves aggregates to `$MYFLARE_HOME/registry.sqlite`. A crash can lose the current batch. Minute records expire after 24 hours and hourly records after 30 days. An app and its aliases share one history across restarts, deployments and route changes. Deleting the app removes its history. The authenticated dashboard endpoint `GET /api/apps/<name>/trends?range=24h` returns only that app's observed intervals.
+
+### Monitor the gateway and Admin
+
+Select **Gateway + Admin** under **Overview** to chart the shared Node.js process. CPU is the change in process CPU time divided by elapsed time. RSS measures this process alone. Worker and Local Service usage stays with each application.
+
+Requests, 5xx responses and average time to finish a response in this view cover Admin traffic, including dashboard page loads, deployments and service controls. Access denials and successful inventory, log and trend polls are excluded. These readings use the same retention and dashboard authorization at `GET /api/gateway/trends?range=24h`. They never enter application counts or traffic totals. A stopped gateway cannot serve its own dashboard. Use an external uptime check for outage alerts.
 
 ### Sign in with Cloudflare Access
 

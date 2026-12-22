@@ -1,4 +1,5 @@
 import type { GatewayMetrics } from './metrics.ts';
+import type { TrendSeries } from './trend-store.ts';
 
 interface Service {
   name: string;
@@ -45,6 +46,7 @@ interface App extends ReturnType<GatewayMetrics['snapshot']> {
 
 interface Snapshot {
   apps: Array<App>;
+  gateway: Usage;
   now: number;
   startedAt: number;
   port: number;
@@ -148,6 +150,7 @@ function isSnapshot(value: unknown): value is Snapshot {
     isRecord(value) &&
     Array.isArray(value.apps) &&
     value.apps.every(isApp) &&
+    isUsage(value.gateway) &&
     typeof value.now === 'number' &&
     typeof value.startedAt === 'number' &&
     typeof value.port === 'number' &&
@@ -162,6 +165,33 @@ function isSnapshot(value: unknown): value is Snapshot {
 
 function isLogs(value: unknown): value is { logs: string } {
   return isRecord(value) && typeof value.logs === 'string';
+}
+
+function isTrend(value: unknown): value is TrendSeries {
+  return (
+    isRecord(value) &&
+    typeof value.name === 'string' &&
+    typeof value.range === 'string' &&
+    typeof value.now === 'number' &&
+    typeof value.stepMs === 'number' &&
+    value.stepMs >= 60_000 &&
+    typeof value.count === 'number' &&
+    Number.isInteger(value.count) &&
+    value.count > 0 &&
+    value.count <= 180 &&
+    Array.isArray(value.points) &&
+    value.points.length <= value.count &&
+    value.points.every(
+      (p) =>
+        isRecord(p) &&
+        typeof p.at === 'number' &&
+        typeof p.requests === 'number' &&
+        typeof p.errors === 'number' &&
+        (p.avgMs === null || typeof p.avgMs === 'number') &&
+        (p.cpuPercent === null || typeof p.cpuPercent === 'number') &&
+        (p.rssKiB === null || typeof p.rssKiB === 'number'),
+    )
+  );
 }
 
 function $<T extends HTMLElement = HTMLElement>(selector: string) {
@@ -185,7 +215,15 @@ let data: Snapshot | undefined;
 let selected: string | undefined;
 let refreshing = false;
 let auto = true;
-let range = 30;
+const trendApp = $<HTMLSelectElement>('#trend-app');
+const gatewayName = trendApp.options[1].value;
+const trendMetric = $<HTMLSelectElement>('#trend-metric');
+const rangeButtons = document.querySelectorAll<HTMLButtonElement>('[data-range]');
+const chart = $('#plot');
+let range = '30m';
+let trend: TrendSeries | undefined;
+let trendRequest: Promise<TrendSeries> | undefined;
+let cursor: number | undefined;
 let logsRequest: Promise<{ logs: string }> | undefined;
 const count = (n: number) => n.toLocaleString('en-US');
 const clock = (ms: number) =>
@@ -267,6 +305,10 @@ function signIn() {
     upload.close();
   }
   data = undefined;
+  trend = trendRequest = undefined;
+  trendApp.length = 2;
+  $('#gateway-usage span').textContent = '';
+  showTrendMessage('');
   $<HTMLTableSectionElement>('.apps tbody').replaceChildren();
   $<HTMLTableSectionElement>('#resource-table tbody').replaceChildren();
   $('#logs').textContent = '';
@@ -305,47 +347,285 @@ async function api<T>(path: string, validate: (value: unknown) => value is T): P
   }
   return json;
 }
+const metrics = ['requests', 'errors', 'avgMs', 'cpuPercent', 'rssKiB'] as const;
+const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 2 });
+const dateLabel = new Intl.DateTimeFormat('en-GB', { month: 'short', day: 'numeric' });
+
+function showTrendMessage(text: string) {
+  const message = element('p', text);
+  message.id = 'quiet';
+  chart.replaceChildren(message);
+  chart.setAttribute('aria-disabled', 'true');
+  chart.setAttribute('aria-label', 'Inspect trend');
+  chart.removeAttribute('aria-valuetext');
+  chart.removeAttribute('aria-valuenow');
+  chart.tabIndex = -1;
+  chart.onpointerleave = chart.onblur = null;
+  chart.onkeydown = chart.onpointerdown = chart.onpointermove = chart.onfocus = null;
+  $('#reading').textContent = '';
+  $('#interval').textContent = '';
+}
+
+// Restart the path after each gap. A brief run with just one sample still
+// gets a visible point, even when the surrounding hours were spent asleep.
+function drawSeries(values: Array<number | null>, top: number) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.classList.add('series');
+  svg.setAttribute('viewBox', '0 0 ' + values.length + ' 100');
+  svg.setAttribute('preserveAspectRatio', 'none');
+  svg.setAttribute('aria-hidden', 'true');
+  let line = '';
+  let area = '';
+  for (let i = 0; i < values.length; i++) {
+    const n = values[i];
+    if (n === null) {
+      continue;
+    }
+    const start = i === 0 || values[i - 1] === null;
+    const end = i === values.length - 1 || values[i + 1] === null;
+    const point = i + 0.5 + ' ' + (100 - (n / top) * 100);
+    line += (start ? 'M' : 'L') + point;
+    if (start) {
+      area += 'M' + (i + 0.5) + ' 100';
+    }
+    area += 'L' + point + (end ? 'V100Z' : '');
+  }
+  const fill = document.createElementNS(ns, 'path');
+  fill.setAttribute('d', area);
+  fill.setAttribute('fill', '#fff0e7');
+  fill.setAttribute('stroke', 'none');
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', line);
+  svg.append(fill, path);
+  chart.append(svg);
+}
+
 function plot() {
-  if (!data) {
+  if (!data || (trendApp.value && !trend)) {
     return;
   }
-  const { apps, now } = data;
-  const chart = $('#plot');
-  const totals = Array.from({ length: range }, (_, i) =>
-    apps.reduce((n, a) => n + a.minutes[i + 30 - range], 0),
-  );
-  const max = Math.max(...totals);
-  const scale = Math.max(1, Math.pow(10, Math.floor(Math.log10(max || 1)) - 1));
-  const step = Math.max(1, Math.ceil(max / (3 * scale)) * scale);
-  const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
+  const metric = (trend && metrics.find((key) => key === trendMetric.value)) || 'requests';
+  const size = trend?.count ?? Number.parseInt(range, 10);
+  const step = trend?.stepMs ?? 60_000;
+  const now = trend?.now ?? data.now;
+  const first = Math.floor(now / step) * step - (size - 1) * step;
+  const points = new Map(trend?.points.map((point) => [point.at, point]));
+  const { apps } = data;
+  const values = Array.from({ length: size }, (_, i) => {
+    if (!trend) {
+      return apps.reduce((n, app) => n + app.minutes[30 - size + i], 0);
+    }
+    return points.get(first + i * step)?.[metric] ?? null;
+  });
+  const max = Math.max(...values.map((v) => v ?? 0));
+  const memoryUnit = max >= 1024 ** 2 ? 'GiB' : 'MiB';
+  const divisor = metric !== 'rssKiB' ? 1 : memoryUnit === 'MiB' ? 1024 : 1024 ** 2;
+  const unit =
+    metric === 'rssKiB' ? ' ' + memoryUnit : metric === 'avgMs' ? ' ms' : metric === 'cpuPercent' ? '%' : '';
+  const volume = metric === 'requests' || metric === 'errors';
+  const label = metric === 'avgMs' ? 'Latency' : trend ? trendMetric.selectedOptions[0].text : 'Requests';
+  const scale = Math.max(volume ? 1 : 0.01, 10 ** (Math.floor(Math.log10(max / divisor || 1)) - 1));
+  const tick = Math.max(1, Math.ceil(max / divisor / (3 * scale))) * scale;
+  const interval =
+    step === 60_000 ? 'minute' : step < 3_600_000 ? '15 minutes' : step === 3_600_000 ? 'hour' : '6 hours';
+  $('#interval').textContent =
+    label + (volume ? ' per ' : ' · average per ') + interval + (unit ? ' (' + unit.trim() + ')' : '');
+  const resource = metric === 'cpuPercent' || metric === 'rssKiB';
+  const summary = !trend
+    ? 'Choose an application for up to 30 days of history'
+    : volume
+      ? count(values.reduce<number>((sum, n) => sum + (n ?? 0), 0)) + ' total'
+      : resource
+        ? 'Sampled every minute while running'
+        : trend.name === gatewayName
+          ? 'Time to completed response'
+          : 'Time to response headers';
+  function format(n: number | null) {
+    if (n === null) {
+      return 'No data';
+    }
+    if (volume) {
+      return count(n);
+    }
+    return (n > 0 && n / divisor < 0.01 ? '<0.01' : (n / divisor).toFixed(2)) + unit;
+  }
   chart.replaceChildren();
+  chart.removeAttribute('aria-disabled');
+  chart.tabIndex = 0;
+  chart.setAttribute('aria-label', trendApp.selectedOptions[0].text + ' · ' + label);
+  chart.setAttribute('aria-valuemax', String(size - 1));
   for (let i = 0; i <= 3; i++) {
     const line = element('div', undefined, 'gridline');
     line.style.bottom = (i * 100) / 3 + '%';
-    line.append(element('span', compact.format(i * step)));
+    line.append(element('span', compact.format(i * tick)));
     chart.append(line);
   }
-  const bars = element('div', undefined, 'bars');
-  const tick = matchMedia('(max-width:540px)').matches ? 2 : 4;
-  const labels = new Set(Array.from({ length: tick + 1 }, (_, i) => Math.round((i * (range - 1)) / tick)));
-  totals.forEach((n, i) => {
-    const time = clock(now - (range - 1 - i) * 60_000);
+  const top = 3 * tick * divisor;
+  if (!volume) {
+    drawSeries(values, top);
+  }
+  const bars = element('div', undefined, volume ? 'bars' : 'bars samples');
+  const ticks = matchMedia('(max-width:540px)').matches ? 2 : 4;
+  const labels = new Set(Array.from({ length: ticks + 1 }, (_, i) => Math.round((i * (size - 1)) / ticks)));
+  values.forEach((n, i) => {
+    const time = first + i * step;
     const bar = element('div', undefined, 'bucket');
-    bar.setAttribute('role', 'img');
-    bar.setAttribute('aria-label', time + ' · ' + count(n) + (n === 1 ? ' request' : ' requests'));
-    const fill = element('i');
-    fill.style.height = (n * 100) / (step * 3) + '%';
-    bar.append(fill);
+    if (n !== null) {
+      const fill = element('i');
+      const percent = (n * 100) / top + '%';
+      if (volume) {
+        fill.style.height = percent;
+        if (n) {
+          fill.style.minHeight = '2px';
+        }
+      } else {
+        fill.style.bottom = percent;
+        if (typeof values[i - 1] !== 'number' && typeof values[i + 1] !== 'number') {
+          fill.className = 'isolated';
+        }
+      }
+      bar.append(fill);
+    }
     if (labels.has(i)) {
-      bar.append(element('span', i === range - 1 ? 'Now' : time));
+      bar.append(
+        element('span', i === size - 1 ? 'Now' : step >= 3_600_000 ? dateLabel.format(time) : clock(time)),
+      );
     }
     bars.append(bar);
   });
   chart.append(bars);
-  if (!max) {
-    const message = element('p', 'No requests in the last ' + range + ' minutes');
+  if (!max && (volume || values.every((n) => n === null))) {
+    const message = element(
+      'p',
+      resource
+        ? 'No running samples in this window'
+        : metric === 'errors'
+          ? 'No 5xx responses recorded'
+          : 'No requests recorded in this window',
+    );
     message.id = 'quiet';
     chart.append(message);
+  }
+  function inspect(index?: number) {
+    cursor = index;
+    const i = index ?? size - 1;
+    bars.querySelector('.current')?.classList.remove('current');
+    if (index !== undefined) {
+      bars.children[i].classList.add('current');
+    }
+    const at = first + i * step;
+    const text =
+      dateLabel.format(at) +
+      ' ' +
+      clock(at) +
+      ' – ' +
+      (i === size - 1 ? 'now' : clock(at + step)) +
+      ' · ' +
+      format(values[i]);
+    $('#reading').textContent = index === undefined ? summary : text;
+    chart.setAttribute('aria-valuenow', String(i));
+    chart.setAttribute('aria-valuetext', text);
+  }
+  chart.onpointermove = chart.onpointerdown = (event) => {
+    const bounds = chart.getBoundingClientRect();
+    inspect(
+      Math.max(0, Math.min(size - 1, Math.floor(((event.clientX - bounds.left) * size) / bounds.width))),
+    );
+  };
+  chart.onpointerleave = (event) => {
+    if (event.pointerType === 'mouse') {
+      inspect();
+    }
+  };
+  chart.onfocus = () => inspect(cursor ?? size - 1);
+  chart.onblur = () => inspect();
+  chart.onkeydown = (event) => {
+    const i = cursor ?? size - 1;
+    switch (event.key) {
+      case 'ArrowLeft':
+      case 'ArrowDown':
+        inspect(Math.max(0, i - 1));
+        break;
+      case 'ArrowRight':
+      case 'ArrowUp':
+        inspect(Math.min(size - 1, i + 1));
+        break;
+      case 'Home':
+        inspect(0);
+        break;
+      case 'End':
+        inspect(size - 1);
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+  };
+  inspect(cursor);
+}
+
+async function updateTrends(reset = false) {
+  if (!data) {
+    return;
+  }
+  const options = trendApp.options;
+  if (
+    options.length !== data.apps.length + 2 ||
+    data.apps.some((app, i) => options[i + 2].value !== app.name)
+  ) {
+    const previous = trendApp.value;
+    trendApp.length = 2;
+    for (const app of data.apps) {
+      trendApp.add(new Option(app.name, app.name));
+    }
+    if (previous === gatewayName || data.apps.some((app) => app.name === previous)) {
+      trendApp.value = previous;
+    } else if (previous) {
+      reset = true;
+      range = '30m';
+    }
+  }
+  const name = trendApp.value;
+  if (reset) {
+    trend = trendRequest = cursor = undefined;
+  }
+  trendMetric.hidden = !name;
+  $('#gateway-note').hidden = name !== gatewayName;
+  for (const button of rangeButtons) {
+    button.hidden = !name && !button.dataset.range?.endsWith('m');
+    button.setAttribute('aria-pressed', String(button.dataset.range === range));
+  }
+  if (!name) {
+    return plot();
+  }
+  if (trendRequest) {
+    return;
+  }
+  if (!trend) {
+    showTrendMessage('Loading trends…');
+  }
+  const path = name === gatewayName ? '/api/gateway' : '/api/apps/' + encodeURIComponent(name);
+  const request = (trendRequest = api(path + '/trends?range=' + range, isTrend));
+  try {
+    const result = await request;
+    if (request !== trendRequest) {
+      return;
+    }
+    if (result.name !== name || result.range !== range) {
+      throw new Error('Unexpected trend response');
+    }
+    trend = result;
+    plot();
+  } catch {
+    if (request === trendRequest) {
+      trend = undefined;
+      showTrendMessage('Trends unavailable. Try refreshing.');
+    }
+  } finally {
+    if (request === trendRequest) {
+      trendRequest = undefined;
+    }
   }
 }
 const sortKeys = ['cpuPercent', 'rssKiB'] as const;
@@ -717,6 +997,9 @@ async function refresh() {
     $('#warning').hidden = true;
     connection('Gateway online', 'running');
     $('#uptime').textContent = 'Gateway port ' + data.port + '  ·  Up for ' + duration(data.startedAt);
+    $('#gateway-usage').hidden = false;
+    $('#gateway-usage span').textContent =
+      '· ' + cpu(data.gateway) + ' CPU · ' + memory(data.gateway) + ' RSS';
     $('#running').textContent = String(data.apps.filter((a) => a.status === 'running').length);
     $('#sleeping').textContent = String(data.apps.filter((a) => a.status === 'sleeping').length);
     $('#deployed').textContent = '/ ' + data.apps.length;
@@ -724,7 +1007,7 @@ async function refresh() {
       $('#' + key).textContent = count(data.apps.reduce((n, app) => n + app[key], 0));
     }
     $('#updated').textContent = 'Updated ' + new Date(data.now).toLocaleTimeString('en-GB');
-    plot();
+    void updateTrends();
     table();
     if (drawer.open) {
       await details();
@@ -1058,15 +1341,38 @@ $('#auto').onclick = () => {
     void refresh();
   }
 };
-document.querySelectorAll<HTMLButtonElement>('[data-range]').forEach((button) => {
+trendApp.onchange = () => {
+  if (!trendApp.value || trendMetric.hidden) {
+    range = trendApp.value ? '24h' : '30m';
+  }
+  void updateTrends(true);
+};
+trendMetric.onchange = plot;
+function openTrends(name: string) {
+  trendApp.value = name;
+  if (trendMetric.hidden) {
+    range = '24h';
+  }
+  void updateTrends(true);
+  trendApp.focus({ preventScroll: true });
+  $('.traffic').scrollIntoView({ block: 'center' });
+}
+$('#gateway-usage').onclick = () => {
+  trendMetric.value = 'cpuPercent';
+  openTrends(gatewayName);
+};
+$('#view-trends').onclick = () => {
+  if (selected) {
+    drawer.close();
+    openTrends(selected);
+  }
+};
+for (const button of rangeButtons) {
   button.onclick = () => {
-    range = Number(button.dataset.range);
-    for (const item of document.querySelectorAll<HTMLButtonElement>('[data-range]')) {
-      item.setAttribute('aria-pressed', String(item === button));
-    }
-    plot();
+    range = button.dataset.range ?? '30m';
+    void updateTrends(true);
   };
-});
+}
 function tick() {
   if (auto && !document.hidden) {
     void refresh();

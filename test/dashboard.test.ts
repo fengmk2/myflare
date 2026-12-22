@@ -12,6 +12,8 @@ import { DeploymentError } from '../src/remote.ts';
 
 // Exercise duplicate fields even for headers normally sent only once.
 type Headers = Record<string, OutgoingHttpHeader | undefined>;
+const trendsPath = '/api/apps/demo_1/trends?range=24h';
+const gatewayTrendsPath = '/api/gateway/trends?range=24h';
 
 async function fixture(
   t: TestContext,
@@ -22,6 +24,7 @@ async function fixture(
 ) {
   const apps = [{ name: 'demo_1', host: 'demo.localhost' }];
   const reads: Array<string> = [];
+  const admin: Array<{ status: number; elapsedMs: number }> = [];
   const { server, url } = await startDashboard(
     0,
     (legacy) => {
@@ -39,6 +42,16 @@ async function fixture(
     deploy,
     limits,
     serviceControl,
+    (name, range) => {
+      reads.push(name + ':' + range);
+      if (name === 'broken') {
+        throw new Error('Private database path');
+      }
+      return name === apps[0].name || name === '@gateway'
+        ? { name, range, now: 123, stepMs: 60_000, count: 30, points: [] }
+        : undefined;
+    },
+    (status, elapsedMs) => admin.push({ status, elapsedMs }),
   );
   t.onTestFinished(() => {
     server.close();
@@ -76,7 +89,7 @@ async function fixture(
     assert.ok(!body.includes(token));
     return { status: res.statusCode, headers: res.headers, body };
   }
-  return { apps, reads, call, authorization, origin, token };
+  return { apps, reads, admin, call, authorization, origin, token };
 }
 
 test('serves a static dashboard shell and authenticated JSON on loopback', async (t) => {
@@ -106,7 +119,7 @@ test('each dashboard requires its own bearer token in a single header', async (t
   const { call, token, reads, authorization } = await fixture(t);
   const other = await fixture(t);
   assert.notEqual(other.token, token);
-  for (const path of ['/api/apps', '/api/apps/demo_1/logs']) {
+  for (const path of ['/api/apps', '/api/apps/demo_1/logs', trendsPath, gatewayTrendsPath]) {
     assert.equal((await call(path)).status, 401);
     assert.equal((await call(path + '?token=' + token)).status, 401);
     assert.equal((await call(path, { authorization: other.authorization })).status, 401);
@@ -160,7 +173,7 @@ test('a tunnel hostname requires Access on every request, independently of the l
     },
   });
   const signed = { host, 'cf-access-jwt-assertion': 'signed' };
-  for (const path of ['/', '/api/apps', '/api/apps/demo_1/logs']) {
+  for (const path of ['/', '/api/apps', '/api/apps/demo_1/logs', trendsPath, gatewayTrendsPath]) {
     for (const headers of [
       { host },
       { host, authorization },
@@ -202,6 +215,57 @@ const signed = { host: access.host, 'cf-access-jwt-assertion': 'signed' };
 const upload = { ...signed, 'content-type': 'application/json', 'x-myflare-deploy': 'create' };
 const limits = { maxDeploymentBytes: 64, chunkBytes: 16 };
 
+test('trends require a local bearer or verified Access identity and a single supported range', async (t) => {
+  const { call, authorization, reads } = await fixture(t, access);
+  assert.equal((await call(trendsPath, { ...signed, 'sec-fetch-site': 'cross-site' })).status, 403);
+  assert.equal((await call(trendsPath, signed, 'POST')).status, 405);
+  for (const name of ['..', 'a/b', 'a%2Fb', '%64emo', 'demo.1', '@gateway', '%40gateway', 'x'.repeat(64)]) {
+    assert.equal((await call('/api/apps/' + name + '/trends?range=24h', signed)).status, 404);
+  }
+  const path = '/api/apps/demo_1/trends';
+  for (const query of [
+    '',
+    '?range=',
+    '?range=1d',
+    '?range=%35m',
+    '?range=constructor',
+    '?range=5m&range=7d',
+    '?range=5m&app=x',
+  ]) {
+    assert.equal((await call(path + query, signed)).status, 404);
+    assert.equal((await call('/api/gateway/trends' + query, signed)).status, 404);
+  }
+  assert.deepEqual(reads, []);
+  const ranges = ['5m', '15m', '30m', '1h', '24h', '7d', '30d'];
+  for (const range of ranges) {
+    const result = await call(path + '?range=' + range, { ...signed, 'cf-access-jwt-assertion': 'viewer' });
+    assert.equal(result.status, 200);
+    assert.deepEqual(JSON.parse(result.body), {
+      name: 'demo_1',
+      range,
+      now: 123,
+      stepMs: 60_000,
+      count: 30,
+      points: [],
+    });
+  }
+  assert.equal((await call(trendsPath, { authorization })).status, 200);
+  assert.deepEqual(
+    reads,
+    [...ranges, '24h'].map((range) => 'demo_1:' + range),
+  );
+});
+
+test('missing applications and trend storage failures return generic errors', async (t) => {
+  const { call } = await fixture(t, access);
+  const missing = await call('/api/apps/missing/trends?range=1h', signed);
+  assert.equal(missing.status, 404);
+  assert.deepEqual(JSON.parse(missing.body), { error: 'Not Found' });
+  const failure = await call('/api/apps/broken/trends?range=1h', signed);
+  assert.equal(failure.status, 500);
+  assert.deepEqual(JSON.parse(failure.body), { error: 'Internal Server Error' });
+});
+
 test('dashboard requests lifecycle states while legacy remote clients keep the old inventory', async (t) => {
   const { call, reads, authorization } = await fixture(t, access);
   const page = await call('/', signed);
@@ -209,6 +273,12 @@ test('dashboard requests lifecycle states while legacy remote clients keep the o
   assert.match(page.body, /<th data-sort="cpuPercent"/);
   assert.match(page.body, /<th data-sort="rssKiB"/);
   assert.match(page.body, /<table id="resource-table"/);
+  assert.ok(page.body.includes('id="trend-app"'));
+  assert.ok(page.body.includes('id="trend-metric"'));
+  assert.ok(page.body.includes('id="view-trends"'));
+  for (const range of ['5m', '15m', '30m', '1h', '24h', '7d', '30d']) {
+    assert.ok(page.body.includes('data-range="' + range + '"'));
+  }
   for (const status of ['running', 'sleeping', 'starting', 'stopping', 'stopped']) {
     assert.ok(page.body.includes('<option value="' + status + '">'));
   }
@@ -227,6 +297,40 @@ const controlHeaders = {
   'x-myflare-service': 'control',
   'content-type': 'application/json',
 };
+
+test('Admin records shell loads, writes and errors while excluding unauthorized requests and polling', async (t) => {
+  const { call, admin, authorization, reads } = await fixture(
+    t,
+    access,
+    async () => ({}),
+    undefined,
+    async () => 'ok',
+  );
+  assert.equal((await call('/', { host: access.host })).status, 403);
+  assert.equal((await call(gatewayTrendsPath)).status, 401);
+  assert.equal(
+    (await call('/api/deploy', { ...upload, 'cf-access-jwt-assertion': 'viewer' }, 'POST', '{}')).status,
+    403,
+  );
+  assert.equal((await call(gatewayTrendsPath, { authorization })).status, 200);
+  assert.equal((await call(gatewayTrendsPath, signed)).status, 200);
+  assert.deepEqual(reads, ['@gateway:24h', '@gateway:24h']);
+  for (const path of ['/api/apps', trendsPath, '/api/apps/demo_1/logs', servicePath + '/logs']) {
+    assert.equal((await call(path, signed)).status, 200);
+  }
+  assert.equal(admin.length, 0);
+  assert.equal((await call('/')).status, 200);
+  assert.equal((await call('/', signed)).status, 200);
+  assert.equal((await call('/api/deploy', upload, 'POST', '{}')).status, 200);
+  assert.equal((await call(servicePath, controlHeaders, 'POST', '{"action":"stop"}')).status, 200);
+  assert.equal((await call('/api/apps/missing/logs', signed)).status, 404);
+  assert.equal((await call('/api/apps/broken/trends?range=7d', signed)).status, 500);
+  assert.deepEqual(
+    admin.map((item) => item.status),
+    [200, 200, 200, 200, 404, 500],
+  );
+  assert.ok(admin.every(({ elapsedMs }) => Number.isFinite(elapsedMs) && elapsedMs >= 0));
+});
 
 test('service logs require dashboard authorization and never invoke a write', async (t) => {
   const reads: Array<Array<unknown>> = [];

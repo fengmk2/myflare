@@ -13,6 +13,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { isRecord } from '../src/values.ts';
 import type { appResources } from '../src/process-monitor.ts';
+import type { TrendSeries } from '../src/trend-store.ts';
 import { parseSkillOutput } from './skill-output.ts';
 
 async function freePort() {
@@ -201,6 +202,7 @@ test('route aliases reserve their hostname until the owner is deleted', { timeou
 });
 
 interface DashboardSnapshot {
+  gateway: { cpuPercent: number; rssKiB: number; processes: number };
   apps: Array<{
     name: string;
     host: string;
@@ -319,9 +321,24 @@ test(
       await response.body?.cancel();
     }
     assert.deepEqual((await api()).apps, []);
+    const admin = async () => {
+      const response = await fetch(origin + '/api/gateway/trends?range=24h', {
+        headers: { Authorization: 'Bearer ' + hash.slice(1) },
+      });
+      assert.equal(response.status, 200);
+      const series: TrendSeries = await response.json();
+      assert.equal(series.name, '@gateway');
+      return series.points.reduce((n, point) => n + point.requests, 0);
+    };
+    assert.equal(await admin(), 0);
+    await (await fetch(origin)).text();
+    assert.equal(await admin(), 1);
     await cli('deploy', 'examples/counter', '--host', host);
     await call('/health');
     const snapshot = await api();
+    assert.equal(await admin(), 1);
+    assert.ok(snapshot.gateway.rssKiB > 0 && snapshot.gateway.cpuPercent >= 0);
+    assert.equal(snapshot.gateway.processes, 1);
     assert.equal(snapshot.port, port);
     assert.equal(snapshot.apps.length, 1);
     const [app] = snapshot.apps;
@@ -351,6 +368,53 @@ test(
     await readLogs(404);
   },
 );
+
+test('application trends survive gateway restarts and stop at deletion', async (t) => {
+  const { cli, host, call, stop, start } = await fixture(t);
+  const deploy = () => cli('deploy', 'examples/counter', '--host', host);
+  await deploy();
+  await cli('deploy', 'examples/counter', '--name', 'other', '--host', 'other.test');
+  await cli('route', 'counter', '--host', 'new.test', '--keep-old-host');
+  await call('/health');
+  await call('/health', 'GET', 'new.test');
+  await call('/health', 'GET', 'other.test');
+  // The gateway must collect and flush traffic even if nobody opens the dashboard.
+  await stop();
+  await start();
+
+  const { stdout } = await cli('dashboard', '--no-open', '--port', String(await freePort()));
+  const { origin, hash } = new URL(stdout.trim());
+  const trends = (name: string, range: TrendSeries['range']) =>
+    fetch(origin + '/api/apps/' + name + '/trends?range=' + range, {
+      headers: { Authorization: 'Bearer ' + hash.slice(1) },
+    });
+  async function requests(name: string, range: TrendSeries['range'] = '30d') {
+    const response = await trends(name, range);
+    assert.equal(response.status, 200);
+    const series: TrendSeries = await response.json();
+    assert.equal(series.name, name);
+    assert.equal(series.range, range);
+    return series.points.reduce((sum, point) => sum + point.requests, 0);
+  }
+  assert.equal(await requests('counter'), 2);
+  assert.equal(await requests('other'), 1);
+  const { apps } = await dashboardSnapshot(origin, hash);
+  assert.equal(apps.length, 2);
+  for (const app of apps) {
+    assert.equal(app.status, 'sleeping');
+    assert.equal(app.wakeCount, 0);
+  }
+  await call('/health');
+  assert.equal(await requests('counter', '30m'), 3);
+  assert.equal(await requests('counter'), 3);
+  await cli('delete', 'counter');
+  const missing = await trends('counter', '30d');
+  assert.equal(missing.status, 404);
+  await missing.body?.cancel();
+  await deploy();
+  assert.equal(await requests('counter'), 0);
+  assert.equal(await requests('other'), 1);
+});
 
 async function readCount(socket: WebSocket) {
   const [message] = await once(socket, 'message', { signal: AbortSignal.timeout(5000) });

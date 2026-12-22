@@ -21,7 +21,8 @@ import { prepareService, revokeServices } from './service-sandbox.ts';
 import { validateServices, serviceDigest } from './service-manifest.ts';
 import type { ServiceSpec } from './service-manifest.ts';
 import { GatewayMetrics } from './metrics.ts';
-import { ProcessMonitor, appResources } from './process-monitor.ts';
+import { gatewayName, TrendStore } from './trend-store.ts';
+import { GatewayMonitor, ProcessMonitor, appResources } from './process-monitor.ts';
 import { appName, control, home, hostname } from './project.ts';
 import type { Bundle } from './project.ts';
 import { recentLogs, releaseProcessLink, start, stop, validateBundle } from './runtime.ts';
@@ -131,7 +132,12 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
   const routes = new Map<string, string>();
   const active = new Map<string, Awaited<ReturnType<typeof start>> & { startedAt: number }>();
   const metrics = new GatewayMetrics();
+  const trends = new TrendStore(db);
+  let trendTimer: NodeJS.Timeout | undefined;
   const monitor = new ProcessMonitor();
+  // Inventory polling must not shorten the background sampling interval.
+  const liveGateway = new GatewayMonitor();
+  const historyGateway = new GatewayMonitor();
   const startedAt = Date.now();
   let dashboard: Awaited<ReturnType<typeof startDashboard>> | undefined;
   let closing = false;
@@ -198,9 +204,8 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
     return legacy && status !== 'running' ? 'stopped' : status;
   }
 
-  async function snapshot(legacy: boolean) {
-    // Only authenticated dashboard reads sample usage. Inspect every app in a
-    // single pass, without loading releases or waking idle Workers.
+  async function sampleUsage() {
+    // Share a single process table scan. Never load releases or wake idle apps.
     const roots = [];
     for (const [name, runtime] of active) {
       roots.push(runtime.child);
@@ -208,7 +213,56 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
         roots.push(...group.children);
       }
     }
-    const usage = await monitor.sample(roots);
+    return monitor.sample(roots);
+  }
+
+  function flushTrends(usage: Awaited<ReturnType<typeof sampleUsage>>) {
+    const rows = metrics.pending();
+    if (!closing) {
+      const { cpuPercent, rssKiB } = historyGateway.sample();
+      rows.push({
+        name: gatewayName,
+        at: Date.now(),
+        requests: 0,
+        errors: 0,
+        totalMs: 0,
+        cpuPercent,
+        rssKiB,
+      });
+    }
+    if (usage) {
+      for (const [name, runtime] of active) {
+        const sample = appResources(usage, runtime.child, services.processRoots(name));
+        if (sample && lifecycles.get(name)?.status === 'running') {
+          rows.push({
+            name,
+            at: sample.sampledAt,
+            requests: 0,
+            errors: 0,
+            totalMs: 0,
+            cpuPercent: sample.cpuPercent,
+            rssKiB: sample.rssKiB,
+          });
+        }
+      }
+    }
+    trends.write(rows, Date.now());
+    metrics.clearPending();
+  }
+
+  async function collectTrends() {
+    try {
+      const usage = await sampleUsage();
+      if (!closing) {
+        flushTrends(usage);
+      }
+    } catch (error) {
+      console.error('Could not save application trends', error);
+    }
+  }
+
+  async function snapshot(legacy: boolean) {
+    const usage = await sampleUsage();
     const apps = inventory.all().map((row) => {
       const host = String(row.host);
       const name = String(row.name);
@@ -239,6 +293,7 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
     });
     return {
       apps,
+      gateway: liveGateway.sample(),
       startedAt,
       now: Date.now(),
       port,
@@ -485,6 +540,11 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
       limits,
       (name, service, action, assertion) =>
         enqueue(async () => run({ action, name, service }, assertion, true)),
+      (name, range) =>
+        name === gatewayName || inventoryForName.get(name)
+          ? trends.read(name, range, Date.now(), metrics.pending(name))
+          : undefined,
+      (status, elapsedMs) => metrics.recordRequest(gatewayName, status, elapsedMs),
     );
     return dashboard.url;
   }
@@ -610,6 +670,7 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
         return name + ' is routed to ' + appUrl(target);
       }
       db.prepare('DELETE FROM apps WHERE name = ?').run(name);
+      metrics.remove(name);
       for (const [route, owner] of routes) {
         if (owner === name) {
           routes.delete(route);
@@ -619,7 +680,6 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
       lifecycles.delete(name);
       releaseProcessLink(name);
       revokeServices(name);
-      metrics.remove(name);
       return 'Removed ' + name + '. Data retained in ' + join(home, name);
     }
     const old = getApp(name, command.action === 'rollback');
@@ -678,7 +738,7 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
         saveRoute(name, next.host, old?.host, { release: next.current });
       }
       if (old && old.host !== next.host) {
-        metrics.remove(name);
+        metrics.reset(name);
       }
     } catch (error) {
       await halt(name);
@@ -740,6 +800,7 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
       return;
     }
     closing = true;
+    clearInterval(trendTimer);
     gateway.close();
     admin.close();
     await pending;
@@ -749,7 +810,11 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
     for (const name of new Set(routes.values())) {
       releaseProcessLink(name);
     }
-    db.close();
+    try {
+      flushTrends(null);
+    } finally {
+      db.close();
+    }
   }
 
   try {
@@ -800,6 +865,7 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
     if (closing) {
       return;
     }
+    trendTimer = setInterval(() => void collectTrends(), 60_000).unref();
     console.log('Myflare listening on http://127.0.0.1:' + port);
   } catch (error) {
     await shutdown();

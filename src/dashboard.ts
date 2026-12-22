@@ -9,6 +9,8 @@ import { DeploymentError } from './remote.ts';
 import { readBody, Uploads } from './uploads.ts';
 import { isRecord } from './values.ts';
 import { deploymentLimits } from './limits.ts';
+import { gatewayName, isTrendRange } from './trend-store.ts';
+import type { TrendRange, TrendSeries } from './trend-store.ts';
 
 const dashboardPage = readFileSync(new URL('../dist/dashboard.html', import.meta.url), 'utf8');
 const policy = [
@@ -37,6 +39,8 @@ export async function startDashboard(
   deploy?: (body: Buffer, mode: 'create' | 'update', email: string, assertion: string) => Promise<object>,
   limits = deploymentLimits(),
   serviceControl?: ServiceControl,
+  readTrends?: (name: string, range: TrendRange) => TrendSeries | undefined,
+  recordAdmin?: (status: number, elapsedMs: number) => void,
 ) {
   const uploads = new Uploads(limits);
   let inFlight = 0;
@@ -44,6 +48,7 @@ export async function startDashboard(
   const token = randomBytes(32).toString('base64url');
   const bearer = Buffer.from('Bearer ' + token);
   async function handle(req: IncomingMessage, res: ServerResponse) {
+    const started = performance.now();
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Content-Security-Policy', policy);
     res.setHeader('Referrer-Policy', 'no-referrer');
@@ -105,6 +110,20 @@ export async function startDashboard(
         res.setHeader('WWW-Authenticate', 'Bearer');
         return fail(401);
       }
+    }
+    // Match the raw target before URL normalization. Successful dashboard
+    // refreshes must not keep generating traffic in their own charts.
+    const trends = req.url?.match(/^\/api\/(?:gateway|apps\/([^/]+))\/trends\?range=([^&]+)$/);
+    const appLogs = req.url?.match(/^\/api\/apps\/([^/]+)\/logs$/);
+    if (recordAdmin) {
+      const polling = req.url === '/api/apps' || trends || appLogs || service?.[3];
+      res.once('finish', () => {
+        const status = res.statusCode;
+        if (status === 401 || status === 403 || (polling && status < 400)) {
+          return;
+        }
+        recordAdmin(status, performance.now() - started);
+      });
     }
     // A local bearer only permits reads, even if the gateway has a deployment callback.
     const publish = remote?.deployEmail && email === remote.deployEmail ? deploy : undefined;
@@ -211,13 +230,26 @@ export async function startDashboard(
       }
     }
 
-    // Match the raw request target before any URL normalization or decoding.
-    const match = req.url?.match(/^\/api\/apps\/([^/]+)\/logs$/);
-    if (!match) {
+    if (trends) {
+      const range = trends[2];
+      if (!readTrends || !isTrendRange(range)) {
+        return fail(404);
+      }
+      let name: string;
+      try {
+        name = trends[1] ? appName(trends[1]) : gatewayName;
+      } catch {
+        return fail(404);
+      }
+      const series = readTrends(name, range);
+      return series ? res.end(JSON.stringify(series)) : fail(404);
+    }
+
+    if (!appLogs) {
       return fail(404);
     }
     try {
-      res.end(JSON.stringify({ logs: logs(appName(match[1])) }));
+      res.end(JSON.stringify({ logs: logs(appName(appLogs[1])) }));
     } catch {
       fail(404);
     }

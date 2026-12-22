@@ -13,6 +13,31 @@ interface Sample {
   usage: WeakMap<ChildProcess, Usage>;
 }
 
+// The dashboard and the gateway share this Node process. Account for its own
+// CPU time only, independently of workerd and Local Service descendants.
+export class GatewayMonitor {
+  private last = process.cpuUsage();
+  private time = performance.now();
+  private cpuPercent: number | undefined;
+
+  sample() {
+    const now = performance.now();
+    const elapsed = now - this.time;
+    if (elapsed >= 1000 || this.cpuPercent === undefined) {
+      const cpu = process.cpuUsage();
+      const micros = cpu.user - this.last.user + cpu.system - this.last.system;
+      this.cpuPercent = Math.round(micros / Math.max(1, elapsed)) / 10;
+      this.last = cpu;
+      this.time = now;
+    }
+    return {
+      cpuPercent: this.cpuPercent,
+      rssKiB: Math.round(process.memoryUsage.rss() / 1024),
+      processes: 1,
+    };
+  }
+}
+
 function sum(items: Array<Usage>) {
   let cpuPercent = 0;
   let rssKiB = 0;
