@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isRecord } from './access.ts';
 
-const revision = 'f5eb4d6718c5456413fef5bb744488b2410f3026';
+const revision = '9d12db2d262c49733f9c609fd892a499af47984a';
 const checkout = resolve(
   process.env.MYFLARE_CLIENT_DIR ||
     join(process.env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'myflare-deploy', revision),
