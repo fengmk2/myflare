@@ -12,6 +12,7 @@ import type { TestContext } from 'vite-plus/test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { isRecord } from '../src/values.ts';
+import type { appResources } from '../src/process-monitor.ts';
 import { parseSkillOutput } from './skill-output.ts';
 
 async function freePort() {
@@ -209,6 +210,7 @@ interface DashboardSnapshot {
     pid: number | null;
     mode: string;
     reason: string;
+    resources: ReturnType<typeof appResources>;
     idleTimeout: number;
     sleepCount: number;
     wakeCount: number;
@@ -326,6 +328,11 @@ test(
     assert.equal(app.name, 'counter');
     assert.equal(app.host, host);
     assert.equal(app.status, 'running');
+    assert.ok(app.resources && app.resources.rssKiB > 0);
+    assert.equal(app.resources.rssKiB, app.resources.worker.rssKiB);
+    assert.ok(app.resources.cpuPercent >= 0);
+    assert.ok(app.resources.processes >= 1);
+    assert.deepEqual(app.resources.services, []);
     assert.equal(app.requests, 1);
     assert.equal(
       app.minutes.reduce((sum: number, n: number) => sum + n, 0),
@@ -885,6 +892,7 @@ test(
     const asleep = await state();
     assert.equal(asleep.status, 'sleeping');
     assert.equal(asleep.pid, null);
+    assert.equal(asleep.resources, null);
     assert.equal(asleep.sleepCount, 1);
     const originalPid = running.pid;
     assert.ok(originalPid);
@@ -973,6 +981,12 @@ test(
     const held = await state();
     assert.match(held.reason, /busy/);
     assert.equal(held.requests, 0);
+    assert.ok(held.resources);
+    assert.ok(held.resources.processes >= 2);
+    const [relay] = held.resources.services;
+    assert.equal(relay.name, 'relay');
+    assert.ok(relay.rssKiB > 0);
+    assert.equal(held.resources.rssKiB, held.resources.worker.rssKiB + relay.rssKiB);
     const first = held.services[0].pid;
     assert.ok(first);
     async function waitSleeping() {
@@ -989,6 +1003,7 @@ test(
     assert.equal(sleeping.status, 'sleeping');
     assert.equal(sleeping.services[0].status, 'sleeping');
     assert.equal(sleeping.services[0].pid, null);
+    assert.equal(sleeping.resources, null);
     assert.throws(() => process.kill(first, 0), /ESRCH/);
     await Promise.all([call('/health'), call('/health')]);
     const awake = await state();

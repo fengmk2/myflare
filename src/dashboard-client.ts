@@ -11,6 +11,18 @@ interface Service {
   selfTest: boolean;
 }
 
+interface Usage {
+  cpuPercent: number;
+  rssKiB: number;
+  processes: number;
+}
+
+interface Resources extends Usage {
+  sampledAt: number;
+  worker: Usage;
+  services: Array<Usage & { name: string }>;
+}
+
 interface App extends ReturnType<GatewayMetrics['snapshot']> {
   name: string;
   host: string;
@@ -28,6 +40,7 @@ interface App extends ReturnType<GatewayMetrics['snapshot']> {
   pid: number | null;
   startedAt: number | null;
   services?: Array<Service>;
+  resources?: Resources | null;
 }
 
 interface Snapshot {
@@ -75,6 +88,26 @@ function isService(value: unknown): value is Service {
   );
 }
 
+function isUsage(value: unknown): value is Usage {
+  return (
+    isRecord(value) &&
+    typeof value.cpuPercent === 'number' &&
+    typeof value.rssKiB === 'number' &&
+    typeof value.processes === 'number'
+  );
+}
+
+function isResources(value: unknown): value is Resources {
+  return (
+    isRecord(value) &&
+    isUsage(value) &&
+    typeof value.sampledAt === 'number' &&
+    isUsage(value.worker) &&
+    Array.isArray(value.services) &&
+    value.services.every((s) => isRecord(s) && typeof s.name === 'string' && isUsage(s))
+  );
+}
+
 function isApp(value: unknown): value is App {
   return (
     isRecord(value) &&
@@ -102,6 +135,7 @@ function isApp(value: unknown): value is App {
     typeof value.requests === 'number' &&
     typeof value.sockets === 'number' &&
     typeof value.errors === 'number' &&
+    (value.resources === undefined || value.resources === null || isResources(value.resources)) &&
     (value.services === undefined || (Array.isArray(value.services) && value.services.every(isService))) &&
     Array.isArray(value.minutes) &&
     value.minutes.length === 30 &&
@@ -158,6 +192,23 @@ const clock = (ms: number) =>
   new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
 const latency = (app: App) => (app.avgMs === null ? '—' : app.avgMs.toFixed(1) + ' ms');
+function cpu(usage?: Usage | null) {
+  if (!usage?.processes) {
+    return '—';
+  }
+  const n = usage.cpuPercent;
+  return n > 0 && n < 0.1 ? '<0.1%' : n.toFixed(1) + '%';
+}
+function memory(usage?: Usage | null) {
+  if (!usage?.processes) {
+    return '—';
+  }
+  const n = usage.rssKiB;
+  if (n < 1024) {
+    return count(n) + ' KiB';
+  }
+  return n < 1024 ** 2 ? (n / 1024).toFixed(1) + ' MiB' : (n / 1024 ** 2).toFixed(2) + ' GiB';
+}
 const statusLabel = (status: string) => status.charAt(0).toUpperCase() + status.slice(1);
 const modeLabels = { auto: 'Auto', always: 'Always on', ondemand: 'On demand' };
 const runtimeLabel = (app: App) =>
@@ -216,7 +267,8 @@ function signIn() {
     upload.close();
   }
   data = undefined;
-  $<HTMLTableSectionElement>('tbody').replaceChildren();
+  $<HTMLTableSectionElement>('.apps tbody').replaceChildren();
+  $<HTMLTableSectionElement>('#resource-table tbody').replaceChildren();
   $('#logs').textContent = '';
   $('#content').hidden = $('#warning').hidden = true;
   $('#login').hidden = false;
@@ -296,6 +348,30 @@ function plot() {
     chart.append(message);
   }
 }
+const sortKeys = ['cpuPercent', 'rssKiB'] as const;
+let sort: { key: (typeof sortKeys)[number]; order: 'ascending' | 'descending' } | undefined;
+function sortHeaders() {
+  for (const key of sortKeys) {
+    const header = $('th[data-sort="' + key + '"]');
+    const button = $<HTMLButtonElement>('th[data-sort="' + key + '"] button');
+    const order = sort?.key === key ? sort.order : undefined;
+    if (order) {
+      header.setAttribute('aria-sort', order);
+    } else {
+      header.removeAttribute('aria-sort');
+    }
+    const label = key === 'cpuPercent' ? 'CPU' : 'memory (RSS)';
+    button.title =
+      order === 'ascending'
+        ? 'Clear sorting'
+        : 'Sort by ' + label + (order ? ', lowest first' : ', highest first');
+    button.onclick = () => {
+      sort = order === 'ascending' ? undefined : { key, order: order ? 'ascending' : 'descending' };
+      sortHeaders();
+      table();
+    };
+  }
+}
 function table() {
   if (!data) {
     return;
@@ -305,8 +381,19 @@ function table() {
   const items = data.apps.filter(
     (app) => (!filter || app.status === filter) && (app.name.includes(term) || app.host.includes(term)),
   );
+  if (sort) {
+    const { key, order } = sort;
+    items.sort((a, b) => {
+      const left = a.resources?.processes ? a.resources[key] : undefined;
+      const right = b.resources?.processes ? b.resources[key] : undefined;
+      if (left === undefined || right === undefined) {
+        return Number(left === undefined) - Number(right === undefined);
+      }
+      return order === 'ascending' ? left - right : right - left;
+    });
+  }
   const previousFocus = document.activeElement?.getAttribute('data-app');
-  const body = $<HTMLTableSectionElement>('tbody');
+  const body = $<HTMLTableSectionElement>('.apps tbody');
   body.replaceChildren();
   $('#total').textContent = String(items.length);
   $('#empty').hidden = !!items.length;
@@ -335,20 +422,22 @@ function table() {
     runtime.className = 'runtime';
     runtime.append(element('span', runtimeLabel(app)), element('span', app.reason, 'reason'));
     const values = [
-      duration(app.startedAt),
-      count(app.requests),
-      count(app.errors),
-      latency(app),
-      count(app.sockets),
+      ['CPU', cpu(app.resources)],
+      ['Memory (RSS)', memory(app.resources)],
+      ['Uptime', duration(app.startedAt)],
+      ['Requests', count(app.requests)],
+      ['5xx', count(app.errors)],
+      ['Avg latency', latency(app)],
+      ['Sockets', count(app.sockets)],
     ];
-    values.forEach((value, i) => {
+    for (const [label, value] of values) {
       const cell = row.insertCell();
       cell.textContent = value;
-      cell.dataset.label = ['Uptime', 'Requests', '5xx', 'Avg latency', 'Sockets'][i];
-      if (i === 2 && app.errors) {
+      cell.dataset.label = label;
+      if (label === '5xx' && app.errors) {
         cell.className = 'alert';
       }
-    });
+    }
     row.insertCell().append(icon('arrow'));
     row.onclick = (event) => {
       if (event.composedPath().includes(link)) {
@@ -531,6 +620,35 @@ function renderServices(app: App) {
   }
 }
 
+function renderResources(app: App) {
+  const usage = app.resources;
+  const available = Boolean(usage?.processes);
+  $('#resource-table').hidden = $('#resource-note').hidden = !available;
+  const body = $<HTMLTableSectionElement>('#resource-table tbody');
+  body.replaceChildren();
+  if (!usage?.processes) {
+    $('#sample').textContent = app.pid ? 'Sample unavailable' : 'No active process';
+    return;
+  }
+  $('#sample').textContent = 'Sampled ' + new Date(usage.sampledAt).toLocaleTimeString('en-GB');
+  function addRow(label: string, values: Usage) {
+    const row = body.insertRow();
+    const name = element('th', label);
+    name.scope = 'row';
+    row.append(name);
+    row.insertCell().textContent = count(values.processes);
+    row.insertCell().textContent = cpu(values);
+    row.insertCell().textContent = memory(values);
+  }
+  addRow('Worker', usage.worker);
+  for (const service of usage.services) {
+    addRow(service.name, service);
+  }
+  if (usage.services.length) {
+    addRow('Total', usage);
+  }
+}
+
 async function details() {
   const app = data?.apps.find((a) => a.name === selected);
   if (!app) {
@@ -543,6 +661,7 @@ async function details() {
   $('#state').className = 'status ' + app.status;
   $('#mode').textContent = runtimeLabel(app);
   $('#reason').textContent = app.reason;
+  renderResources(app);
   const fields = [
     ['Process ID', app.pid ? String(app.pid) : '—'],
     ['Uptime', duration(app.startedAt)],
@@ -929,6 +1048,7 @@ drawer.onclick = (event) => {
   }
 };
 $<HTMLInputElement>('#search').oninput = $<HTMLSelectElement>('#status').onchange = table;
+sortHeaders();
 $<HTMLButtonElement>('#refresh').onclick = refresh;
 $('#auto').onclick = () => {
   auto = !auto;

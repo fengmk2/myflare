@@ -206,6 +206,9 @@ test('dashboard requests lifecycle states while legacy remote clients keep the o
   const { call, reads, authorization } = await fixture(t, access);
   const page = await call('/', signed);
   assert.match(page.body, /Myflare-Status-Version/);
+  assert.match(page.body, /<th data-sort="cpuPercent"/);
+  assert.match(page.body, /<th data-sort="rssKiB"/);
+  assert.match(page.body, /<table id="resource-table"/);
   for (const status of ['running', 'sleeping', 'starting', 'stopping', 'stopped']) {
     assert.ok(page.body.includes('<option value="' + status + '">'));
   }

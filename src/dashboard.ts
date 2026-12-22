@@ -31,7 +31,7 @@ type ServiceControl = (
 
 export async function startDashboard(
   port: number,
-  read: (legacy: boolean) => object,
+  read: (legacy: boolean) => object | Promise<object>,
   logs: (name: string) => string,
   access?: ReturnType<typeof accessConfig>,
   deploy?: (body: Buffer, mode: 'create' | 'update', email: string, assertion: string) => Promise<object>,
@@ -204,7 +204,7 @@ export async function startDashboard(
     if (req.url === '/api/apps') {
       try {
         // Older remote deployment skills accept only running and stopped.
-        const snapshot = read(Boolean(remote && req.headers['myflare-status-version'] !== '2'));
+        const snapshot = await read(Boolean(remote && req.headers['myflare-status-version'] !== '2'));
         return res.end(JSON.stringify(publish ? { ...snapshot, deployEnabled: true, ...limits } : snapshot));
       } catch {
         return fail(500);

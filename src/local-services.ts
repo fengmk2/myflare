@@ -381,6 +381,21 @@ export class LocalServices {
       await Promise.all([...group.values()].map((service) => service.stop()));
     }
   }
+  processRoots(app: string) {
+    const roots = [];
+    for (const [name, item] of this.byApp.get(app) ?? []) {
+      const children = [];
+      for (const job of [item.run, item.test]) {
+        if (job && job.child.pid && job.child.exitCode === null && job.child.signalCode === null) {
+          children.push(job.child);
+        }
+      }
+      if (children.length) {
+        roots.push({ name, children });
+      }
+    }
+    return roots;
+  }
   snapshot(app: string) {
     return (
       this.dormant.get(app)?.items ??

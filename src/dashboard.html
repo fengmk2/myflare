@@ -45,7 +45,7 @@
       button,
       select,
       a,
-      tbody tr {
+      .apps tbody tr {
         cursor: pointer;
       }
       button,
@@ -84,7 +84,7 @@
         vertical-align: middle;
       }
       .wrap {
-        width: min(1152px, 92%);
+        width: min(1240px, 92%);
         margin: auto;
       }
       .flex,
@@ -414,7 +414,7 @@
       }
       th,
       td {
-        padding: 15px 14px;
+        padding: 15px 10px;
         border-top: 1px solid #e9ebef;
         white-space: nowrap;
       }
@@ -425,13 +425,29 @@
         background: #fafbfc;
         color: #657080;
       }
-      th:first-child,
-      td:first-child {
+      :where(.apps) th:first-child,
+      :where(.apps) td:first-child {
         padding-left: 23px;
-        width: 24%;
+        width: 21%;
+      }
+      [data-sort] button {
+        gap: 4px;
+        font-weight: inherit;
+      }
+      [data-sort] svg {
+        height: 12px;
+        width: 12px;
+        stroke-width: 2.3;
+      }
+      [aria-sort] button {
+        color: #ad400e;
+      }
+      [aria-sort='ascending'] path:last-child,
+      [aria-sort='descending'] path:first-child {
+        opacity: 0.2;
       }
       .runtime {
-        width: 20%;
+        width: 17%;
         white-space: normal;
         overflow-wrap: anywhere;
         font-weight: 550;
@@ -443,15 +459,15 @@
         color: #616c7d;
         margin-top: 2px;
       }
-      th:last-child,
-      td:last-child {
+      :where(.apps) th:last-child,
+      :where(.apps) td:last-child {
         padding-right: 23px;
         text-align: right;
       }
-      td:last-child {
+      :where(.apps) td:last-child {
         color: #6c7787;
       }
-      tbody tr:hover {
+      .apps tbody tr:hover {
         background: #fafbfc;
       }
       .app {
@@ -597,6 +613,40 @@
       #reason {
         margin-top: 5px;
         overflow-wrap: anywhere;
+      }
+      #resources {
+        border-top: 1px solid var(--line);
+        margin-top: 16px;
+        padding-top: 16px;
+      }
+      #resource-table {
+        margin: 8px 0;
+      }
+      #resource-table th,
+      #resource-table td {
+        padding: 7px 0 7px 10px;
+        text-align: right;
+      }
+      #resource-table th:first-child {
+        padding-left: 0;
+        text-align: left;
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
+      #resource-table thead th {
+        background: none;
+        border-top: 0;
+      }
+      #resource-table tbody th {
+        background: none;
+        color: inherit;
+        font-size: inherit;
+      }
+      #resource-table tr:last-child:not(:first-child) > * {
+        font-weight: 620;
+      }
+      #resource-note {
+        font-size: 12px;
       }
       #services {
         margin-bottom: 24px;
@@ -812,7 +862,7 @@
       #publish:disabled {
         cursor: not-allowed;
       }
-      @media (max-width: 1040px) {
+      @media (max-width: 1240px) {
         .metrics {
           gap: 10px;
         }
@@ -827,13 +877,13 @@
         }
         td,
         th {
-          padding-inline: 9px;
+          padding-inline: 7px;
         }
         .tile {
           display: none;
         }
       }
-      @media (max-width: 880px) {
+      @media (max-width: 1080px) {
         main {
           padding-top: 24px;
         }
@@ -870,33 +920,56 @@
           width: 100%;
           min-width: 0;
         }
-        table,
-        tbody {
+        .apps table,
+        .apps tbody {
           display: block;
         }
-        thead {
+        .apps thead {
+          display: block;
+          background: #fafbfc;
+          border-top: 1px solid var(--line);
+        }
+        .apps thead tr {
+          padding: 0 16px;
+          display: flex;
+          align-items: center;
+          gap: 20px;
+        }
+        .apps thead tr::before {
+          content: 'Sort by';
+          color: var(--muted);
+          font-size: 12px;
+        }
+        .apps thead th {
+          padding: 0;
+          border: 0;
+        }
+        [data-sort] button {
+          padding-block: 10px;
+        }
+        .apps th:not([data-sort]) {
           display: none;
         }
-        tbody tr {
+        .apps tbody tr {
           padding: 16px;
           display: grid;
-          grid-template-columns: repeat(4, minmax(0, 1fr));
+          grid-template-columns: repeat(6, minmax(0, 1fr));
           align-items: center;
           border-top: 1px solid var(--line);
           gap: 14px 4px;
         }
-        td {
+        .apps td {
           border: none;
           padding: 0;
           font-size: 13px;
           white-space: normal;
         }
-        td:first-child {
-          grid-column: 1/4;
+        .apps td:first-child {
+          grid-column: 1/6;
           padding: 0;
           width: auto;
         }
-        td:nth-child(2) {
+        .apps td:nth-child(2) {
           justify-self: end;
         }
         td.runtime {
@@ -916,8 +989,8 @@
           display: block;
           margin-bottom: 3px;
         }
-        td:nth-child(8),
-        td:nth-child(9) {
+        .apps td[data-label='Sockets'],
+        .apps td:last-child {
           display: none;
         }
         .tile {
@@ -925,6 +998,11 @@
         }
         .brand small {
           display: none;
+        }
+      }
+      @media (max-width: 640px) {
+        .apps td[data-label] {
+          grid-column: span 2;
         }
       }
       @media (max-width: 540px) {
@@ -1008,8 +1086,18 @@
         }
       }
       @media (max-width: 390px) {
+        #resource-table {
+          font-size: 12px;
+        }
+        #resource-table th,
+        #resource-table td {
+          padding-left: 6px;
+        }
         .metric:nth-child(n + 3) {
           padding-inline: 8px;
+        }
+        .metric:nth-child(n + 3) strong {
+          font-size: clamp(18px, 5.4vw, 21px);
         }
         .metric p {
           font-size: 11px;
@@ -1154,6 +1242,22 @@
                 <th>Application</th>
                 <th>Status</th>
                 <th>Runtime</th>
+                <th data-sort="cpuPercent" title="100% equals one CPU core">
+                  <button>
+                    CPU<svg viewBox="0 0 16 16" aria-hidden="true">
+                      <path d="m4 6 4-4 4 4" />
+                      <path d="m4 10 4 4 4-4" />
+                    </svg>
+                  </button>
+                </th>
+                <th data-sort="rssKiB" title="Resident memory across app processes">
+                  <button>
+                    Memory (RSS)<svg viewBox="0 0 16 16" aria-hidden="true">
+                      <path d="m4 6 4-4 4 4" />
+                      <path d="m4 10 4 4 4-4" />
+                    </svg>
+                  </button>
+                </th>
                 <th>Uptime</th>
                 <th>Requests</th>
                 <th>5xx</th>
@@ -1188,6 +1292,27 @@
           <span id="mode" class="muted"></span>
         </div>
         <p id="reason"></p>
+        <section id="resources" aria-labelledby="resources-title">
+          <div class="spread">
+            <h3 id="resources-title">Resources</h3>
+            <span id="sample" class="muted"></span>
+          </div>
+          <table id="resource-table" aria-labelledby="resources-title" hidden>
+            <thead>
+              <tr>
+                <th scope="col">Component</th>
+                <th scope="col">Processes</th>
+                <th scope="col">CPU</th>
+                <th scope="col">RSS</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+          <p id="resource-note" class="muted" hidden>
+            100% CPU equals one core. RSS sums resident memory across processes, including child processes and
+            self-tests. Shared memory may be counted more than once.
+          </p>
+        </section>
         <dl></dl>
         <section id="services" aria-labelledby="services-title" hidden>
           <div class="spread">

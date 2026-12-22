@@ -21,6 +21,7 @@ import { prepareService, revokeServices } from './service-sandbox.ts';
 import { validateServices, serviceDigest } from './service-manifest.ts';
 import type { ServiceSpec } from './service-manifest.ts';
 import { GatewayMetrics } from './metrics.ts';
+import { ProcessMonitor, appResources } from './process-monitor.ts';
 import { appName, control, home, hostname } from './project.ts';
 import type { Bundle } from './project.ts';
 import { recentLogs, releaseProcessLink, start, stop, validateBundle } from './runtime.ts';
@@ -130,6 +131,7 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
   const routes = new Map<string, string>();
   const active = new Map<string, Awaited<ReturnType<typeof start>> & { startedAt: number }>();
   const metrics = new GatewayMetrics();
+  const monitor = new ProcessMonitor();
   const startedAt = Date.now();
   let dashboard: Awaited<ReturnType<typeof startDashboard>> | undefined;
   let closing = false;
@@ -196,7 +198,17 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
     return legacy && status !== 'running' ? 'stopped' : status;
   }
 
-  function snapshot(legacy: boolean) {
+  async function snapshot(legacy: boolean) {
+    // Only authenticated dashboard reads sample usage. Inspect every app in a
+    // single pass, without loading releases or waking idle Workers.
+    const roots = [];
+    for (const [name, runtime] of active) {
+      roots.push(runtime.child);
+      for (const group of services.processRoots(name)) {
+        roots.push(...group.children);
+      }
+    }
+    const usage = await monitor.sample(roots);
     const apps = inventory.all().map((row) => {
       const host = String(row.host);
       const name = String(row.name);
@@ -208,6 +220,7 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
         url: appUrl(host),
         rollback: Boolean(row.rollback),
         services: services.snapshot(name),
+        resources: runtime ? appResources(usage, runtime.child, services.processRoots(name)) : null,
         ...(state?.snapshot(services.hold(name)) ?? {
           mode: 'auto',
           idleTimeout,

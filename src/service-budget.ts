@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 const execute = promisify(execFile);
 const options = { timeout: 2000, maxBuffer: 4 * 1024 * 1024, env: { LC_ALL: 'C' } };
 
-interface ProcessInfo {
+export interface ProcessInfo {
   pid: number;
   parent: number;
   group: number;
@@ -18,7 +18,7 @@ interface ProcessInfo {
 
 // Never collect arguments or the environment. A helper can put a subprocess
 // in another session, so process groups alone miss e.g. a running downloader.
-async function processes() {
+export async function readProcessTable() {
   const { stdout } = await execute('/bin/ps', ['-A', '-o', 'pid=,ppid=,pgid=,rss=,pcpu=,lstart='], options);
   const table = new Map<number, ProcessInfo>();
   for (const line of stdout.trim().split('\n')) {
@@ -38,13 +38,17 @@ async function processes() {
   return table;
 }
 
-function tree(table: Map<number, ProcessInfo>, root: ProcessInfo) {
+export function indexChildren(table: Map<number, ProcessInfo>) {
   const children = new Map<number, Array<ProcessInfo>>();
   for (const proc of table.values()) {
     const list = children.get(proc.parent) ?? [];
     list.push(proc);
     children.set(proc.parent, list);
   }
+  return children;
+}
+
+export function processTree(children: Map<number, Array<ProcessInfo>>, root: ProcessInfo) {
   const members = [root];
   for (const proc of members) {
     members.push(...(children.get(proc.pid) ?? []));
@@ -75,14 +79,14 @@ export function watchBudget(
     let reason: string | undefined;
     try {
       const [table, disk] = await Promise.all([
-        processes(),
+        readProcessTable(),
         execute('/usr/bin/du', ['-sk', resolve(scratch)], options),
       ]);
       const root = table.get(pid);
       if (stopped || !root || root.parent !== process.pid) {
         return;
       }
-      const members = tree(table, root);
+      const members = processTree(indexChildren(table), root);
       const rss = members.reduce((sum, proc) => sum + proc.rssKiB, 0);
       const cpu = members.reduce((sum, proc) => sum + proc.cpu, 0);
       const kib = Number(disk.stdout.trim().split(/\s+/, 1)[0]);
@@ -141,7 +145,7 @@ export async function stopTree(child: ChildProcess): Promise<void> {
   if (!pid || pid <= 1 || pid === process.pid || exited()) {
     return;
   }
-  const table = await processes().catch(() => undefined);
+  const table = await readProcessTable().catch(() => undefined);
   if (exited()) {
     return;
   }
@@ -157,7 +161,7 @@ export async function stopTree(child: ChildProcess): Promise<void> {
     }
     return;
   }
-  let members = tree(table, root);
+  let members = processTree(indexChildren(table), root);
   if (root.group === pid) {
     signal(-pid, 'SIGTERM');
   }
@@ -174,7 +178,7 @@ export async function stopTree(child: ChildProcess): Promise<void> {
     if (members.length === 1 && members[0] === root && exited()) {
       return;
     }
-    const live = await processes();
+    const live = await readProcessTable();
     members = members.filter((proc) => live.get(proc.pid)?.started === proc.started);
     if (!members.length) {
       return;
