@@ -7,12 +7,16 @@ import { createRequire } from 'node:module';
 import { promisify } from 'node:util';
 import { maxBinaryBytes } from './limits.ts';
 import { collectMigrations } from './migrations.ts';
+import { collectServices, validateServices } from './service-manifest.ts';
+import type { ServiceSpec } from './service-manifest.ts';
 import { collectAssets, readWorkerBuild } from './build-output.ts';
 import { parse, printParseErrorCode } from 'jsonc-parser';
 import type { ParseError } from 'jsonc-parser';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
+
+export { collectServices, serviceDigest, validateServices } from './service-manifest.ts';
 
 export const home = resolve(process.env.MYFLARE_HOME || join(homedir(), '.local', 'share', 'myflare'));
 export const control = join(home, 'control.sock');
@@ -24,6 +28,7 @@ export interface Bundle {
   modules?: Record<string, string>;
   migrations?: ReturnType<typeof collectMigrations>;
   assets?: Record<string, string>;
+  services?: Record<string, ServiceSpec>;
 }
 
 export function appName(value: unknown): string {
@@ -119,7 +124,7 @@ function extendConfig(config: JsonObject, additions: JsonObject, root = true) {
   }
 }
 
-function prebuilt(entry: string) {
+function prebuilt(entry: string, serviceDir?: string) {
   const root = dirname(entry);
   const files = new Map<string, string>();
   let size = 0;
@@ -130,7 +135,9 @@ function prebuilt(entry: string) {
       }
       const path = join(dir, item.name);
       if (item.isDirectory()) {
-        walk(path);
+        if (path !== serviceDir) {
+          walk(path);
+        }
       } else if (item.isFile() && path !== entry && /\.(?:[cm]?js|wasm|txt|html|sql|bin)$/.test(item.name)) {
         size += statSync(path).size;
         if (size > maxBinaryBytes) {
@@ -149,10 +156,14 @@ export async function bundle(
   override?: string,
   useVoid = false,
 ): Promise<{ name: string; bundle: Bundle }> {
+  const services = collectServices(folder);
   const file = ['wrangler.json', 'wrangler.jsonc']
     .map((name) => join(folder, name))
     .find((f) => existsSync(f));
   if (!useVoid && !file && existsSync(join(folder, 'config.capnp'))) {
+    if (services) {
+      throw new Error('Native workerd configs cannot declare local services.');
+    }
     const name = appName(override ?? basename(resolve(folder)));
     // Resolve imports and embed modules at deploy time. Only the portable config goes in the registry.
     const { stdout } = await promisify(execFile)(workerd, ['compile', '--config-only', 'config.capnp'], {
@@ -169,6 +180,7 @@ export async function bundle(
     );
   }
   const { entry, config, assets } = fromBuild ? await readWorkerBuild(folder) : readWrangler(file);
+  validateServices(services, assets);
   const name = appName(override ?? config.name);
   const overlay = join(folder, 'myflare.jsonc');
   let wrapper: string | undefined;
@@ -188,6 +200,7 @@ export async function bundle(
     source: '',
     assets,
     migrations,
+    services,
   };
   if (!entry) {
     return { name, bundle: release };
@@ -195,7 +208,7 @@ export async function bundle(
   if (!fromBuild && config.no_bundle === true && /\.[cm]?js$/.test(entry)) {
     release.config.main = 'worker/' + basename(entry);
     release.source = readFileSync(entry, 'utf8');
-    release.modules = prebuilt(entry);
+    release.modules = prebuilt(entry, services ? resolve(folder, 'services') : undefined);
     return { name, bundle: release };
   }
 

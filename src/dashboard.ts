@@ -6,7 +6,8 @@ import { readFileSync } from 'node:fs';
 import type { accessConfig } from './access.ts';
 import { appName } from './project.ts';
 import { DeploymentError } from './remote.ts';
-import { Uploads } from './uploads.ts';
+import { readBody, Uploads } from './uploads.ts';
+import { isRecord } from './values.ts';
 import { deploymentLimits } from './limits.ts';
 
 const dashboardPage = readFileSync(new URL('../dist/dashboard.html', import.meta.url), 'utf8');
@@ -21,6 +22,13 @@ const policy = [
   "form-action 'none'",
 ].join('; ');
 
+type ServiceControl = (
+  name: string,
+  service: string,
+  action: 'logs' | 'restart' | 'stop' | 'self-test',
+  assertion?: string,
+) => Promise<string>;
+
 export async function startDashboard(
   port: number,
   read: () => object,
@@ -28,9 +36,11 @@ export async function startDashboard(
   access?: ReturnType<typeof accessConfig>,
   deploy?: (body: Buffer, mode: 'create' | 'update', email: string, assertion: string) => Promise<object>,
   limits = deploymentLimits(),
+  serviceControl?: ServiceControl,
 ) {
   const uploads = new Uploads(limits);
   let inFlight = 0;
+  let serviceWrites = 0;
   const token = randomBytes(32).toString('base64url');
   const bearer = Buffer.from('Bearer ' + token);
   async function handle(req: IncomingMessage, res: ServerResponse) {
@@ -62,11 +72,15 @@ export async function startDashboard(
       return fail(403);
     }
     const upload = req.url === '/api/deploy';
+    // Match the raw target. A log URL is read-only, even for an authenticated owner.
+    const service = req.url?.match(/^\/api\/apps\/([^/]+)\/services\/([^/]+)(\/logs)?$/);
+    const serviceWrite = service && !service[3];
     if (upload && (!remote?.deployEmail || !deploy)) {
       return fail(403);
     }
-    if (req.method !== (upload ? 'POST' : 'GET')) {
-      res.setHeader('Allow', upload ? 'POST' : 'GET');
+    const method = upload || serviceWrite ? 'POST' : 'GET';
+    if (req.method !== method) {
+      res.setHeader('Allow', method);
       return fail(405);
     }
     let email: string | null = null;
@@ -94,6 +108,71 @@ export async function startDashboard(
     }
     // A local bearer only permits reads, even if the gateway has a deployment callback.
     const publish = remote?.deployEmail && email === remote.deployEmail ? deploy : undefined;
+    if (service) {
+      if (!serviceControl) {
+        return fail(404);
+      }
+      let name: string;
+      let id: string;
+      try {
+        name = appName(service[1]);
+        id = appName(service[2]);
+      } catch {
+        return fail(404);
+      }
+      if (!serviceWrite) {
+        try {
+          const output = await serviceControl(name, id, 'logs');
+          return res.end(JSON.stringify({ logs: output.slice(-65_536) }));
+        } catch {
+          return fail(404);
+        }
+      }
+      const headers = req.headersDistinct;
+      if (
+        !remote?.deployEmail ||
+        email !== remote.deployEmail ||
+        !assertion ||
+        headers.origin?.length !== 1 ||
+        origin !== 'https://' + remote.host ||
+        headers['x-myflare-service']?.length !== 1 ||
+        headers['x-myflare-service'][0] !== 'control'
+      ) {
+        return fail(403);
+      }
+      if (
+        headers['content-encoding'] ||
+        headers['content-type']?.length !== 1 ||
+        !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(headers['content-type'][0])
+      ) {
+        return fail(415);
+      }
+      if (serviceWrites >= 2) {
+        return fail(429);
+      }
+      serviceWrites++;
+      try {
+        let input: unknown;
+        try {
+          input = JSON.parse((await readBody(req, 128)).toString('utf8'));
+        } catch (error) {
+          return fail(error instanceof DeploymentError ? error.status : 400);
+        }
+        if (
+          !isRecord(input) ||
+          Object.keys(input).length !== 1 ||
+          (input.action !== 'restart' && input.action !== 'stop' && input.action !== 'self-test')
+        ) {
+          return fail(400);
+        }
+        const result = await serviceControl(name, id, input.action, assertion);
+        return res.end(JSON.stringify({ result: result.slice(-4096) }));
+      } catch (error) {
+        return fail(error instanceof DeploymentError ? error.status : 409);
+      } finally {
+        serviceWrites--;
+      }
+    }
     if (upload) {
       if (!publish || !email || !assertion) {
         return fail(403);

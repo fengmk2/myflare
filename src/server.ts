@@ -15,6 +15,10 @@ import type { Mode } from './remote.ts';
 import { deploymentLimits } from './limits.ts';
 import { readBody } from './uploads.ts';
 import { isRecord } from './values.ts';
+import { LocalServices } from './local-services.ts';
+import { prepareService, revokeServices } from './service-sandbox.ts';
+import { validateServices, serviceDigest } from './service-manifest.ts';
+import type { ServiceSpec } from './service-manifest.ts';
 import { GatewayMetrics } from './metrics.ts';
 import { appName, control, home, hostname } from './project.ts';
 import type { Bundle } from './project.ts';
@@ -34,6 +38,9 @@ export interface Command {
   host?: string;
   keepOldHost?: boolean;
   bundle?: Bundle;
+  service?: string;
+  spec?: ServiceSpec;
+  sha256?: string;
 }
 
 // SQLite returns a union of all possible storage types, even for TEXT columns.
@@ -102,6 +109,7 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
     db.exec("INSERT OR IGNORE INTO gateway_policy VALUES ('access_required')");
   }
   const protectedWrites = !!db.prepare("SELECT 1 FROM gateway_policy WHERE name = 'access_required'").get();
+  const services = new LocalServices(port, Boolean(access?.deployEmail && protectedWrites));
   const lookup = db.prepare('SELECT * FROM apps WHERE name = ?');
   const current = db.prepare('SELECT name, host, current FROM apps WHERE name = ?');
   const all = db.prepare('SELECT name, host, current FROM apps ORDER BY name');
@@ -188,13 +196,22 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
         host,
         url: appUrl(host),
         rollback: Boolean(row.rollback),
+        services: services.snapshot(name),
         status: runtime ? 'running' : 'stopped',
         pid: runtime?.child.pid ?? null,
         startedAt: runtime?.startedAt ?? null,
         ...metrics.snapshot(name),
       };
     });
-    return { apps, startedAt, now: Date.now(), port, domain };
+    return {
+      apps,
+      startedAt,
+      now: Date.now(),
+      port,
+      domain,
+      localServicesEnabled: services.enabled,
+      serviceAutoApprove: services.autoApprove,
+    };
   }
 
   // Serialize control requests and crash recovery so two processes never own the same SQLite state.
@@ -211,21 +228,28 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
   async function halt(name: string) {
     const running = active.get(name);
     active.delete(name);
+    await services.halt(name);
     if (running) {
       await stop(running.child);
     }
   }
 
-  async function launch(app: App, bundle?: Bundle) {
+  async function launch(app: App, release?: Bundle, restoring = true) {
     // Only capture the stable app name in the exit listener, never the release.
     const { name } = app;
-    const runtime = { ...(await start(name, bundle ?? storedBundle(app.current))), startedAt: Date.now() };
+    const bundle = release ?? storedBundle(app.current);
+    const runtime = { ...(await start(name, bundle)), startedAt: Date.now() };
     active.set(name, runtime);
     runtime.child.once('exit', () => {
       if (closing || active.get(name) !== runtime) {
         return;
       }
       active.delete(name);
+      void enqueue(async () => {
+        if (!active.has(name)) {
+          await services.halt(name);
+        }
+      }).catch(console.error);
       console.error(name + ' stopped unexpectedly. Retrying in 3 seconds.');
       setTimeout(() => {
         if (closing) {
@@ -234,11 +258,30 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
         enqueue(async () => {
           const saved = getApp(name);
           if (saved && !active.has(name)) {
+            await services.halt(name);
             await launch(saved);
           }
         }).catch(console.error);
       }, 3000).unref();
     });
+    if (bundle.services) {
+      // The helper connects through the app hostname during its health check.
+      // Stage the route in memory only and undo it on any activation failure.
+      const staged = !routes.has(app.host);
+      if (staged) {
+        routes.set(app.host, name);
+      }
+      try {
+        await services.start(name, app.host, bundle.services, restoring);
+        if (active.get(name) !== runtime) {
+          throw new Error('Worker exited while starting local services.');
+        }
+      } finally {
+        if (staged) {
+          routes.delete(app.host);
+        }
+      }
+    }
   }
 
   async function deployRemote(body: Buffer, mode: Mode, email: string, assertion: string) {
@@ -262,7 +305,7 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
         throw new DeploymentError(400, 'Specify a valid hostname or configure a gateway domain.');
       }
       try {
-        await run({ action: 'deploy', name, host: target, bundle }, assertion);
+        await run({ action: 'deploy', name, host: target, bundle }, assertion, true);
       } catch (error) {
         if (error instanceof DeploymentError) {
           throw error;
@@ -305,23 +348,32 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
       access,
       access?.deployEmail ? deployRemote : undefined,
       limits,
+      (name, service, action, assertion) =>
+        enqueue(async () => run({ action, name, service }, assertion, true)),
     );
     return dashboard.url;
   }
 
-  async function run(command: unknown, assertion?: string) {
+  async function run(
+    command: unknown,
+    assertion?: string,
+    fromDashboard = false,
+    completion?: { test?: Promise<boolean> },
+  ) {
     if (!isRecord(command) || typeof command.action !== 'string') {
       throw new Error('Invalid command');
     }
     // Authenticate at execution, even after uploads and time spent in the queue.
     // Keep the credential out of the command, database, worker environment and logs.
-    if (protectedWrites && !['list', 'logs', 'dashboard'].includes(command.action)) {
+    let verifiedOwner = false;
+    if (protectedWrites && !['list', 'logs', 'dashboard', 'services'].includes(command.action)) {
       if (!access || !adminEmail || !assertion || (await access.verify(assertion)) !== adminEmail) {
         throw new DeploymentError(
           403,
           'Cloudflare Access authentication required. Use the signed-in deployment skill or pass --access with the trusted admin origin.',
         );
       }
+      verifiedOwner = Boolean(access.deployEmail);
     }
     if (command.action === 'dashboard') {
       if (command.port !== undefined && typeof command.port !== 'number') {
@@ -341,6 +393,31 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
       );
     }
     const name = appName(command.name);
+    if (command.action === 'services') {
+      if (!currentHost(name)) {
+        throw new Error('Unknown app: ' + name);
+      }
+      return JSON.stringify(services.snapshot(name), null, 2);
+    }
+    if (command.action === 'approve') {
+      if (!services.enabled || typeof command.host !== 'string') {
+        throw new Error('Enable local services and specify the host.');
+      }
+      const service = appName(command.service);
+      const host = hostname(command.host);
+      checkHost(name, host);
+      const specs: unknown = { [service]: command.spec };
+      validateServices(specs);
+      const spec = specs?.[service];
+      if (!spec || command.sha256 !== serviceDigest(name, service, spec)) {
+        throw new Error('Service review digest mismatch.');
+      }
+      await prepareService({ app: name, name: service, host, spec }, true);
+      return 'Approved ' + name + '/' + service + ' for ' + host;
+    }
+    if (command.service !== undefined) {
+      return services.control(name, appName(command.service), command.action, completion);
+    }
     if (command.action === 'logs' || command.action === 'delete' || command.action === 'route') {
       const host = currentHost(name);
       if (!host) {
@@ -359,7 +436,26 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
         const target = hostname(command.host);
         checkHost(name, target);
         if (target !== host) {
-          saveRoute(name, target, host, { keepOldHost: command.keepOldHost });
+          const current = getApp(name);
+          const bundle = current && storedBundle(current.current);
+          if (bundle?.services) {
+            await services.prepare(name, target, bundle.services, false);
+            await services.halt(name);
+            routes.set(target, name);
+            try {
+              await services.start(name, target, bundle.services, false);
+              saveRoute(name, target, host, { keepOldHost: command.keepOldHost });
+            } catch (error) {
+              await services.halt(name);
+              if (!db.prepare('SELECT host FROM aliases WHERE host=?').get(target)) {
+                routes.delete(target);
+              }
+              await services.start(name, host, bundle.services, true);
+              throw error;
+            }
+          } else {
+            saveRoute(name, target, host, { keepOldHost: command.keepOldHost });
+          }
         }
         return name + ' is routed to ' + appUrl(target);
       }
@@ -371,6 +467,7 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
       }
       await halt(name);
       releaseProcessLink(name);
+      revokeServices(name);
       metrics.remove(name);
       return 'Removed ' + name + '. Data retained in ' + join(home, name);
     }
@@ -389,6 +486,16 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
       checkHost(name, host);
       validateBundle(command.bundle);
       bundle = command.bundle;
+      if (fromDashboard && old) {
+        const previous = storedBundle(old.current).services;
+        const updated = bundle.services ?? {};
+        if (previous && Object.keys(previous).some((key) => !Object.hasOwn(updated, key))) {
+          throw new DeploymentError(
+            409,
+            'Keep all declared local services on remote updates. Remove services locally.',
+          );
+        }
+      }
       next = { name, host, current: JSON.stringify(bundle) };
     } else if (!old) {
       throw new Error('Unknown app: ' + name);
@@ -402,11 +509,20 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
     } else {
       throw new Error('Unknown command');
     }
+    bundle ??= storedBundle(next.current);
+    // Preflight before interrupting the current Worker. Only an explicit
+    // deployment by the verified owner can grant a new digest automatically.
+    await services.prepare(
+      name,
+      next.host,
+      bundle.services,
+      verifiedOwner && command.action === 'deploy' && (!old || old.host === next.host),
+    );
     if (old) {
       await halt(name);
     }
     try {
-      await launch(next, bundle);
+      await launch(next, bundle, false);
       if (command.action !== 'restart') {
         saveRoute(name, next.host, old?.host, { release: next.current });
       }
@@ -436,7 +552,18 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
       }
       const assertions = req.headersDistinct['cf-access-jwt-assertion'];
       const assertion = assertions?.length === 1 ? assertions[0] : undefined;
-      res.end(await enqueue(() => run(command, assertion)));
+      // Start under the write lock, then let other apps deploy and let stop
+      // or shutdown cancel a long self-test while the CLI waits for its result.
+      const completion: { test?: Promise<boolean> } = {};
+      const result = await enqueue(() => run(command, assertion, false, completion));
+      if (completion.test) {
+        if (!(await completion.test)) {
+          throw new Error('Self-test failed.');
+        }
+        res.end('PASS');
+      } else {
+        res.end(result);
+      }
     } catch (error) {
       if (!req.complete) {
         res.shouldKeepAlive = false;
@@ -472,7 +599,7 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
     await pending;
     dashboard?.server.close();
     dashboard?.server.closeAllConnections();
-    await Promise.all([...active.keys()].map(halt));
+    await Promise.all([...new Set([...active.keys(), ...routes.values()])].map(halt));
     for (const name of new Set(routes.values())) {
       releaseProcessLink(name);
     }
@@ -500,8 +627,16 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
     admin.listen(control);
     await once(admin, 'listening');
     chmodSync(control, 0o600);
+    const onSignal = () => {
+      void shutdown().catch(console.error);
+    };
+    process.on('SIGTERM', onSignal);
+    process.on('SIGINT', onSignal);
     await enqueue(async () => {
       for (const row of all.iterate()) {
+        if (closing) {
+          break;
+        }
         try {
           await launch(readApp(row));
         } catch (error) {
@@ -509,12 +644,10 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
         }
       }
     });
+    if (closing) {
+      return;
+    }
     console.log('Myflare listening on http://127.0.0.1:' + port);
-    const onSignal = () => {
-      void shutdown().catch(console.error);
-    };
-    process.on('SIGTERM', onSignal);
-    process.on('SIGINT', onSignal);
   } catch (error) {
     await shutdown();
     throw error;

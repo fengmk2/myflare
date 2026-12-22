@@ -18,10 +18,10 @@ function verify(dir: string) {
     !isRecord(meta) ||
     meta.name !== 'myflare' ||
     typeof meta.version !== 'string' ||
-    !['0.7.0', '0.8.0', '0.8.1', '0.8.2'].includes(meta.version) ||
+    !['0.7.0', '0.8.0', '0.8.1', '0.8.2', '0.9.0'].includes(meta.version) ||
     !existsSync(join(dir, 'dist/project.js'))
   ) {
-    throw new Error('Expected a built Myflare 0.7.0, 0.8.0, 0.8.1 or 0.8.2 client in ' + dir);
+    throw new Error('Expected a built Myflare 0.7.0, 0.8.0, 0.8.1, 0.8.2 or 0.9.0 client in ' + dir);
   }
   return meta.version;
 }
@@ -61,14 +61,44 @@ function isBundler(value: unknown): value is Bundler {
   );
 }
 
-export async function client(): Promise<Bundler> {
+interface ServiceSpec {
+  runtime: 'node' | 'python';
+  entry: string;
+  source: string;
+}
+
+export interface ServiceBundler extends Bundler {
+  validateServices(
+    services: unknown,
+    assets?: unknown,
+  ): asserts services is Record<string, ServiceSpec> | undefined;
+  serviceDigest(app: string, name: string, spec: ServiceSpec): string;
+}
+
+export function client(services: true): Promise<ServiceBundler>;
+export function client(services?: boolean): Promise<Bundler>;
+export async function client(services = false): Promise<Bundler> {
   if (!existsSync(checkout)) {
     throw new Error('Run the skill helper with setup first.');
   }
-  verify(checkout);
+  const version = verify(checkout);
+  const upgrade =
+    'Local Services require Myflare 0.9.0. Update this skill and run setup or rebuild MYFLARE_CLIENT_DIR.';
+  if (services && version !== '0.9.0') {
+    throw new Error(upgrade);
+  }
   const mod: unknown = await import(pathToFileURL(join(checkout, 'dist/project.js')).href);
   if (!isBundler(mod)) {
     throw new Error('Missing Myflare bundler.');
+  }
+  if (
+    services &&
+    (!('validateServices' in mod) ||
+      typeof mod.validateServices !== 'function' ||
+      !('serviceDigest' in mod) ||
+      typeof mod.serviceDigest !== 'function')
+  ) {
+    throw new Error(upgrade);
   }
   return mod;
 }

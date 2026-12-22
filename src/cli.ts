@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import { request } from 'node:http';
 import { resolve } from 'node:path';
 import { parseArgs, promisify } from 'node:util';
-import { appName, bundle, control, hostname } from './project.ts';
+import { appName, bundle, control, hostname, collectServices, serviceDigest } from './project.ts';
 import { maxPackageBytes } from './limits.ts';
 import type { Command } from './server.ts';
 
@@ -14,8 +14,13 @@ const usage = `Myflare — self-host Workers on your machine
   myflare deploy [directory] [--host <hostname>] [--name <app>] [--void] [--access <origin>]
   myflare route <app> --host <hostname> [--keep-old-host] [--access <origin>]
   myflare list
-  myflare logs <app>
-  myflare restart <app> [--access <origin>]
+  myflare services <app>
+  myflare service-review [directory] --name <app>
+  myflare approve [directory] --name <app> --host <hostname> --service <name> --sha256 <digest> [--access <origin>]
+  myflare logs <app> [--service <name>]
+  myflare restart <app> [--service <name>] [--access <origin>]
+  myflare stop <app> --service <name> [--access <origin>]
+  myflare self-test <app> --service <name> [--access <origin>]
   myflare rollback <app> [--access <origin>]
   myflare delete <app> [--access <origin>]
 
@@ -97,6 +102,8 @@ async function main() {
     values,
   } = parseArgs({
     options: {
+      service: { type: 'string' },
+      sha256: { type: 'string' },
       host: { type: 'string' },
       name: { type: 'string' },
       port: { type: 'string' },
@@ -113,10 +120,17 @@ async function main() {
   }
   if (
     extra.length ||
-    (action !== 'deploy' && (values.name !== undefined || values.void)) ||
+    (action !== 'deploy' && values.void) ||
+    (!['deploy', 'approve', 'service-review'].includes(action) && values.name !== undefined) ||
+    (action !== 'approve' && values.sha256 !== undefined) ||
+    (values.service !== undefined && !['approve', 'logs', 'restart', 'stop', 'self-test'].includes(action)) ||
+    (['stop', 'self-test'].includes(action) && !values.service) ||
     (action !== 'route' && values['keep-old-host']) ||
-    (values.host !== undefined && !['deploy', 'route'].includes(action)) ||
-    (values.access !== undefined && !['deploy', 'route', 'restart', 'rollback', 'delete'].includes(action)) ||
+    (values.host !== undefined && !['deploy', 'route', 'approve'].includes(action)) ||
+    (values.access !== undefined &&
+      !['deploy', 'route', 'restart', 'rollback', 'delete', 'approve', 'stop', 'self-test'].includes(
+        action,
+      )) ||
     (!['serve', 'dashboard'].includes(action) && values.port !== undefined) ||
     (action !== 'dashboard' && values['no-open']) ||
     (['serve', 'list', 'dashboard'].includes(action) && target)
@@ -153,6 +167,42 @@ async function main() {
       const { serve } = await import('./server.ts');
       return serve(port);
     }
+    case 'service-review':
+    case 'approve': {
+      const name = appName(values.name);
+      const services = collectServices(resolve(target ?? '.'));
+      if (!services) {
+        throw new Error('Missing myflare.json');
+      }
+      if (action === 'service-review') {
+        return console.log(
+          JSON.stringify(
+            Object.entries(services).map(([service, spec]) => ({
+              name,
+              service,
+              runtime: spec.runtime,
+              entry: spec.entry,
+              sha256: serviceDigest(name, service, spec),
+            })),
+            null,
+            2,
+          ),
+        );
+      }
+      const service = appName(values.service);
+      const spec = services[service];
+      if (
+        !values.host ||
+        !Object.hasOwn(services, service) ||
+        values.sha256 !== serviceDigest(name, service, spec)
+      ) {
+        throw new Error('Verify the service source, --host and --sha256 from service-review.');
+      }
+      return send(
+        { action, name, service, spec, host: hostname(values.host), sha256: values.sha256 },
+        { access: values.access },
+      );
+    }
     case 'deploy': {
       const host = values.host === undefined ? undefined : hostname(values.host);
       const project = await bundle(resolve(target ?? '.'), values.name, values.void);
@@ -173,11 +223,14 @@ async function main() {
       );
     case 'list':
       return send({ action });
+    case 'services':
+    case 'stop':
+    case 'self-test':
     case 'logs':
     case 'restart':
     case 'rollback':
     case 'delete':
-      return send({ action, name: appName(target) }, { access: values.access });
+      return send({ action, name: appName(target), service: values.service }, { access: values.access });
     default:
       throw new Error(usage);
   }

@@ -9,7 +9,9 @@ import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { test } from 'vite-plus/test';
 import type { TestContext } from 'vite-plus/test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
+import { isRecord } from '../src/values.ts';
 import { parseSkillOutput } from './skill-output.ts';
 
 async function freePort() {
@@ -715,3 +717,119 @@ test('local writes respect the gateway limit without changing the active release
   await assert.rejects(cli('deploy', root), /size limit/);
   assert.equal(await call('/'), 'before');
 });
+
+test(
+  'service approvals bind code, arguments and host, with rollback, cleanup and a private sandbox',
+  { timeout: 60_000, skip: process.platform !== 'darwin' },
+  async (t) => {
+    const { root, cli, host, call, stop, start } = await fixture(t, undefined, {
+      MYFLARE_LOCAL_SERVICES: '1',
+      MYFLARE_SERVICE_AUTO_APPROVE: '1',
+      MYFLARE_SECRET_SENTINEL: 'never-forward',
+    });
+    const project = join(root, 'demo');
+    await mkdir(join(project, 'services'), { recursive: true });
+    await writeFile(join(root, 'other-app-data'), 'private fixture');
+    await writeFile(
+      join(project, 'wrangler.json'),
+      JSON.stringify({ name: 'demo', main: 'index.js', compatibility_date: '2026-01-01' }),
+    );
+    await writeFile(join(project, 'index.js'), 'export default {fetch(){return Response.json({ok:true})}}');
+    const program = join(project, 'services', 'helper.mjs');
+    const manifest = join(project, 'myflare.json');
+    const spec = {
+      runtime: 'node',
+      entry: 'services/helper.mjs',
+      selfTest: true,
+      args: ['${MYFLARE_HOST}', '${MYFLARE_PORT}'],
+      healthCheck: { path: '/health', expect: { ok: true } },
+    };
+    await writeFile(manifest, JSON.stringify({ services: { helper: spec } }));
+    const script = `
+import {readFileSync,writeFileSync} from 'node:fs';
+import {createServer,connect} from 'node:net';
+import assert from 'node:assert/strict';
+assert.equal(process.env.MYFLARE_SECRET_SENTINEL,undefined);
+assert.equal(process.env.MYFLARE_HOME,undefined);
+assert.equal(process.argv[2],process.env.MYFLARE_HOST);
+assert.equal(process.argv[3],process.env.MYFLARE_PORT);
+assert.throws(()=>readFileSync(${JSON.stringify(join(root, 'other-app-data'))}),/EPERM|EACCES|ENOENT/);
+assert.throws(()=>writeFileSync(${JSON.stringify(join(root, 'output'))},'bad'),/EPERM|EACCES|ENOENT/);
+assert.throws(()=>writeFileSync(process.argv[1],'changed'),/EPERM|EACCES|EROFS/);
+writeFileSync('scratch','ok');
+await new Promise((resolve,reject)=>createServer().once('error',resolve).listen(0,'127.0.0.1',()=>reject(Error('listener allowed'))));
+await new Promise((resolve,reject)=>connect(Number(process.argv[3]),'127.0.0.1').once('error',resolve).once('connect',()=>reject(Error('gateway allowed'))));
+console.log('PRIVATE_OUTPUT');
+if(process.argv.includes('--self-test'))console.log('PASS');
+else setInterval(()=>{},1000);`;
+    await writeFile(program, script);
+    const deploy = () => cli('deploy', project, '--host', host);
+    async function approve() {
+      const result = await cli('service-review', project, '--name', 'demo');
+      const data: unknown = JSON.parse(result.stdout);
+      assert.ok(Array.isArray(data) && isRecord(data[0]));
+      const sha256: unknown = data[0].sha256;
+      assert.ok(typeof sha256 === 'string');
+      const args = ['approve', project, '--service', 'helper', '--name', 'demo', '--host', host, '--sha256'];
+      await assert.rejects(cli(...args, 'f'.repeat(64)), /Verify the service/);
+      await cli(...args, sha256);
+      return sha256;
+    }
+    const control = (command: string) => cli(command, 'demo', '--service', 'helper');
+    async function state() {
+      const result = await cli('services', 'demo');
+      const data: unknown = JSON.parse(result.stdout);
+      assert.ok(Array.isArray(data));
+      const entry: unknown = data[0];
+      assert.ok(isRecord(entry));
+      return entry;
+    }
+    await assert.rejects(deploy(), /approval required/);
+    const original = await approve();
+    await deploy();
+    const current = await state();
+    assert.equal(current.status, 'running');
+    assert.equal(current.sha256, original);
+    assert.match((await control('self-test')).stdout, /PASS/);
+    assert.doesNotMatch((await control('logs')).stdout, /PRIVATE_OUTPUT/);
+    await assert.rejects(cli('route', 'demo', '--host', 'second.test'), /approval required/);
+    await writeFile(manifest, JSON.stringify({ services: { helper: { ...spec, args: [] } } }));
+    await assert.rejects(deploy(), /approval required/);
+    assert.equal((await state()).pid, current.pid);
+    await writeFile(manifest, JSON.stringify({ services: { helper: spec } }));
+    await writeFile(program, 'process.exit(1)');
+    await approve();
+    await assert.rejects(deploy(), /exited during startup/);
+    assert.equal((await state()).sha256, original);
+    assert.equal((await state()).status, 'running');
+    await writeFile(program, script + '\n// next release');
+    await approve();
+    await deploy();
+    assert.notEqual((await state()).sha256, original);
+    await cli('rollback', 'demo');
+    assert.equal((await state()).sha256, original);
+    const first = (await state()).pid;
+    assert.ok(typeof first === 'number' && first > 1);
+    process.kill(first, 'SIGTERM');
+    for (let i = 0; i < 35; i++) {
+      const next = await state();
+      if (next.status === 'running' && next.pid !== first) {
+        break;
+      }
+      await delay(150);
+    }
+    const recovered = await state();
+    assert.equal(recovered.status, 'running');
+    assert.notEqual(recovered.pid, first);
+    await control('stop');
+    assert.equal((await state()).status, 'stopped');
+    await control('restart');
+    assert.equal((await state()).status, 'running');
+    await stop();
+    await start();
+    assert.equal((await state()).status, 'running');
+    await call('/health');
+    await cli('delete', 'demo');
+    await assert.rejects(deploy(), /approval required/);
+  },
+);

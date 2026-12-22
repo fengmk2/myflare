@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { accessClient, adminOrigin, deploymentLimits, isRecord, upload } from './access.ts';
 import { client, setup } from './client.ts';
+import type { ServiceBundler } from './client.ts';
 
 const usage = `Myflare Deploy • Node.js 24.11+ on macOS, Linux or WSL
   setup
@@ -146,6 +147,42 @@ function send(dest: SocketDestination, input: string | Buffer) {
   return match[1];
 }
 
+function serviceStatus(value: unknown) {
+  if (!Array.isArray(value)) {
+    fail('Unexpected Local Services inventory.');
+  }
+  return value.map((item: unknown) => {
+    if (
+      !isRecord(item) ||
+      (item.runtime !== 'python' && item.runtime !== 'node') ||
+      typeof item.status !== 'string' ||
+      !/^[a-z][a-z-]{0,31}$/.test(item.status) ||
+      typeof item.sha256 !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(item.sha256)
+    ) {
+      fail('Unexpected Local Service status.');
+    }
+    // Never echo arbitrary server fields such as source, arguments, environment or logs.
+    return {
+      name: appName(item.name),
+      runtime: item.runtime,
+      status: item.status,
+      approvalSha256: item.sha256,
+      selfTest: item.selfTest === true,
+      pid: Number.isSafeInteger(item.pid) ? item.pid : null,
+      startedAt: Number.isSafeInteger(item.startedAt) ? item.startedAt : null,
+      restarts: Number.isSafeInteger(item.restarts) ? item.restarts : null,
+    };
+  });
+}
+
+interface InstalledApp {
+  name: string;
+  host: string;
+  state: string;
+  services?: ReturnType<typeof serviceStatus>;
+}
+
 async function inventory(dest: Destination) {
   if (dest.https) {
     const api = dest.api ?? accessClient(dest.target);
@@ -154,9 +191,16 @@ async function inventory(dest: Destination) {
       fail('Unexpected gateway inventory.');
     }
     const deployEnabled = snapshot.deployEnabled === true;
+    const { localServicesEnabled, serviceAutoApprove } = snapshot;
+    if (
+      (localServicesEnabled !== undefined && typeof localServicesEnabled !== 'boolean') ||
+      (serviceAutoApprove !== undefined && typeof serviceAutoApprove !== 'boolean')
+    ) {
+      fail('Unexpected Local Services capability.');
+    }
     const limits = deploymentLimits(snapshot);
     const hasLimits = snapshot.maxDeploymentBytes !== undefined && snapshot.chunkBytes !== undefined;
-    const apps = snapshot.apps.map((app: unknown) => {
+    const apps = snapshot.apps.map((app: unknown): InstalledApp => {
       if (!isRecord(app) || !app.host || (app.status !== 'running' && app.status !== 'stopped')) {
         fail('Unexpected gateway app status.');
       }
@@ -164,12 +208,17 @@ async function inventory(dest: Destination) {
       if (!matchesAppUrl(app.url, host)) {
         fail('Unexpected gateway app URL.');
       }
-      return { name: appName(app.name), host, state: app.status };
+      return {
+        name: appName(app.name),
+        host,
+        state: app.status,
+        ...(app.services !== undefined && { services: serviceStatus(app.services) }),
+      };
     });
-    return { ...dest, api, deployEnabled, limits, hasLimits, apps };
+    return { ...dest, api, deployEnabled, localServicesEnabled, serviceAutoApprove, limits, hasLimits, apps };
   }
   const body = send(dest, '{"action":"list"}');
-  const apps =
+  const apps: Array<InstalledApp> =
     body === 'No apps deployed.'
       ? []
       : body.split('\n').map((line) => {
@@ -205,7 +254,24 @@ function metadataKeys(value: unknown) {
   return Object.keys(value);
 }
 
-function release(rawName: unknown, rawHost: unknown, bundle: unknown) {
+async function describeServices(app: string, services: unknown, assets: unknown) {
+  if (services === undefined) {
+    return;
+  }
+  // The same trusted validator and digest implementation are used for a fresh build
+  // and an offline package. Inspection never imports or executes service code.
+  const bundler: ServiceBundler = await client(true);
+  bundler.validateServices(services, assets);
+  return Object.entries(services ?? {}).map(([name, spec]) => ({
+    name,
+    runtime: spec.runtime,
+    entry: spec.entry,
+    scriptSha256: hash(Buffer.from(spec.source, 'base64')),
+    approvalSha256: bundler.serviceDigest(app, name, spec),
+  }));
+}
+
+async function release(rawName: unknown, rawHost: unknown, bundle: unknown) {
   const name = appName(rawName);
   const host = rawHost === undefined ? undefined : hostName(rawHost);
   if (
@@ -230,6 +296,7 @@ function release(rawName: unknown, rawHost: unknown, bundle: unknown) {
     bytes: data.length,
     sha256: hash(data),
     native: !!bundle.native,
+    services: await describeServices(name, bundle.services, bundle.assets),
     assets: metadataKeys(bundle.assets).length,
     modules: metadataKeys(bundle.modules).length,
     migrations: migrations.map((file: unknown) => {
@@ -244,7 +311,7 @@ function release(rawName: unknown, rawHost: unknown, bundle: unknown) {
   return { name, host, data, summary };
 }
 
-function readPackage(file?: string) {
+async function readPackage(file?: string) {
   if (!file) {
     fail('Expected a release file');
   }
@@ -262,14 +329,14 @@ function readPackage(file?: string) {
   if (!isRecord(parsed) || parsed.action !== 'deploy') {
     fail('Only deployment packages are accepted');
   }
-  const item = release(parsed.name, parsed.host, parsed.bundle);
+  const item = await release(parsed.name, parsed.host, parsed.bundle);
   if (!item.data.equals(bytes)) {
     fail('Expected an unchanged release produced by pack');
   }
   return item;
 }
 
-async function publish(destination: Destination, item: ReturnType<typeof release>, update = false) {
+async function publish(destination: Destination, item: Awaited<ReturnType<typeof release>>, update = false) {
   if (destination.https && item.summary.native) {
     fail('Native config.capnp requires the trusted gateway CLI with --access on a protected gateway.');
   }
@@ -277,6 +344,10 @@ async function publish(destination: Destination, item: ReturnType<typeof release
   const { apps } = dest;
   if (dest.https && !dest.deployEnabled) {
     fail('HTTPS deployment is disabled on this gateway.');
+  }
+  const planned = item.summary.services ?? [];
+  if (dest.https && planned.length && !dest.localServicesEnabled) {
+    fail('Local Services are unavailable on this gateway. Ask the operator to check support and approval.');
   }
   if (dest.https && item.data.length > dest.limits.maxDeploymentBytes) {
     const limit = dest.limits.maxDeploymentBytes;
@@ -291,6 +362,9 @@ async function publish(destination: Destination, item: ReturnType<typeof release
   }
   if (!current && update) {
     fail('App does not exist. --update cannot create a new app.');
+  }
+  if (current?.services?.some((previous) => !planned.some((service) => service.name === previous.name))) {
+    fail('Update would remove a Local Service. Check myflare.json and the skill version before updating.');
   }
   if (current && item.host && current.host !== item.host) {
     fail('Refusing to change an existing hostname.');
@@ -329,9 +403,26 @@ async function publish(destination: Destination, item: ReturnType<typeof release
     ) {
       fail('The resulting route or process differs from the plan.');
     }
+    if (dest.https) {
+      for (const service of planned) {
+        const actual = after.services?.find((entry) => entry.name === service.name);
+        if (
+          actual?.status !== 'running' ||
+          actual.runtime !== service.runtime ||
+          actual.approvalSha256 !== service.approvalSha256
+        ) {
+          fail('Local Service ' + service.name + ' did not report the expected running version.');
+        }
+      }
+    }
     print({ target: dest.target, ...after, url: url.origin, sha256: item.summary.sha256 });
   } catch (error) {
-    fail(messageOf(error) + ' Check status and the live app before attempting another deployment.');
+    const message = messageOf(error);
+    const hint =
+      planned.length && message.startsWith('Activation failed')
+        ? ' Ask the gateway owner to check the Local Service policy, approval and health check.'
+        : '';
+    fail(message + hint + ' Check status and the live app before attempting another deployment.');
   }
 }
 
@@ -397,13 +488,15 @@ async function main() {
     return print({
       target: dest.target,
       deployEnabled: snapshot.deployEnabled,
+      localServicesEnabled: snapshot.localServicesEnabled,
+      serviceAutoApprove: snapshot.serviceAutoApprove,
       ...(action === 'login'
         ? { authenticated: true }
         : { apps, ...(snapshot.hasLimits && snapshot.limits) }),
     });
   }
   if (action === 'inspect' || action === 'apply') {
-    const item = readPackage(path);
+    const item = await readPackage(path);
     if (action === 'inspect') {
       return print(item.summary);
     }
@@ -412,9 +505,10 @@ async function main() {
     }
     return publish(transport(options), item, options.update);
   }
-  const bundler = await client();
-  const project = await bundler.bundle(resolve(path || '.'), options.name, options.void);
-  const item = release(project.name, options.host, project.bundle);
+  const folder = resolve(path || '.');
+  const bundler = await client(existsSync(resolve(folder, 'myflare.json')));
+  const project = await bundler.bundle(folder, options.name, options.void);
+  const item = await release(project.name, options.host, project.bundle);
   if (action === 'plan') {
     return print(item.summary);
   }

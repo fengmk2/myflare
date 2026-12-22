@@ -1,5 +1,16 @@
 import type { GatewayMetrics } from './metrics.ts';
 
+interface Service {
+  name: string;
+  runtime: 'node' | 'python';
+  status: string;
+  pid: number | null;
+  startedAt: number | null;
+  restarts: number;
+  sha256: string;
+  selfTest: boolean;
+}
+
 interface App extends ReturnType<GatewayMetrics['snapshot']> {
   name: string;
   host: string;
@@ -8,6 +19,7 @@ interface App extends ReturnType<GatewayMetrics['snapshot']> {
   rollback: boolean;
   pid: number | null;
   startedAt: number | null;
+  services?: Array<Service>;
 }
 
 interface Snapshot {
@@ -17,6 +29,8 @@ interface Snapshot {
   port: number;
   domain?: string;
   deployEnabled?: boolean;
+  localServicesEnabled?: boolean;
+  serviceAutoApprove?: boolean;
   maxDeploymentBytes?: number;
   chunkBytes?: number;
 }
@@ -39,6 +53,20 @@ function isRecord(value: unknown): value is JsonObject {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function isService(value: unknown): value is Service {
+  return (
+    isRecord(value) &&
+    typeof value.name === 'string' &&
+    (value.runtime === 'node' || value.runtime === 'python') &&
+    typeof value.status === 'string' &&
+    (value.pid === null || typeof value.pid === 'number') &&
+    (value.startedAt === null || typeof value.startedAt === 'number') &&
+    typeof value.restarts === 'number' &&
+    typeof value.sha256 === 'string' &&
+    typeof value.selfTest === 'boolean'
+  );
+}
+
 function isApp(value: unknown): value is App {
   return (
     isRecord(value) &&
@@ -54,6 +82,7 @@ function isApp(value: unknown): value is App {
     typeof value.requests === 'number' &&
     typeof value.sockets === 'number' &&
     typeof value.errors === 'number' &&
+    (value.services === undefined || (Array.isArray(value.services) && value.services.every(isService))) &&
     Array.isArray(value.minutes) &&
     value.minutes.length === 30 &&
     value.minutes.every((n) => typeof n === 'number')
@@ -70,6 +99,8 @@ function isSnapshot(value: unknown): value is Snapshot {
     typeof value.port === 'number' &&
     (value.domain === undefined || typeof value.domain === 'string') &&
     (value.deployEnabled === undefined || typeof value.deployEnabled === 'boolean') &&
+    (value.localServicesEnabled === undefined || typeof value.localServicesEnabled === 'boolean') &&
+    (value.serviceAutoApprove === undefined || typeof value.serviceAutoApprove === 'boolean') &&
     (value.maxDeploymentBytes === undefined || typeof value.maxDeploymentBytes === 'number') &&
     (value.chunkBytes === undefined || typeof value.chunkBytes === 'number')
   );
@@ -305,6 +336,166 @@ function table() {
     }
   }
 }
+function showLogs(pre: HTMLElement, logs: string) {
+  const follow = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 4;
+  const text = logs || 'No log entries yet.';
+  if (pre.textContent !== text) {
+    pre.textContent = text;
+    if (follow) {
+      pre.scrollTop = pre.scrollHeight;
+    }
+  }
+}
+
+function serviceCard(app: string, name: string) {
+  const url = '/api/apps/' + encodeURIComponent(app) + '/services/' + encodeURIComponent(name);
+  const card = element('article', undefined, 'service');
+  const heading = element('div', undefined, 'spread');
+  const state = element('span');
+  heading.append(element('h4', name), state);
+  const meta = element('p', undefined, 'muted');
+  const blocked = element('p', 'Check the service approval and sandbox settings on the gateway.', 'muted');
+  const digest = element('details');
+  const hash = element('code');
+  digest.append(element('summary', 'Service SHA-256', 'muted'), hash);
+  const actions = element('div', undefined, 'controls');
+  const logs = element('button', 'Logs', 'control');
+  const test = element('button', 'Self-test', 'control');
+  const restart = element('button', 'Restart', 'control');
+  const stop = element('button', 'Stop', 'control alert');
+  actions.append(logs, test, restart, stop);
+  const message = element('p');
+  message.setAttribute('role', 'status');
+  const output = element('pre');
+  output.tabIndex = 0;
+  output.hidden = true;
+  output.setAttribute('aria-label', name + ' service events');
+  logs.setAttribute('aria-expanded', 'false');
+  card.append(heading, meta, blocked, digest, actions, message, output);
+
+  let reading = false;
+  let busy = false;
+  async function readEvents() {
+    if (reading || output.hidden) {
+      return;
+    }
+    reading = true;
+    try {
+      showLogs(output, (await api(url + '/logs', isLogs)).logs);
+    } catch {
+      output.textContent = 'Service logs unavailable. Try refreshing.';
+    } finally {
+      reading = false;
+    }
+  }
+  function toggleEvents(open: boolean) {
+    output.hidden = !open;
+    logs.setAttribute('aria-expanded', String(open));
+    if (open && !output.textContent) {
+      output.textContent = 'Reading service logs…';
+    }
+    void readEvents();
+  }
+  logs.onclick = () => toggleEvents(output.hidden === true);
+  async function run(action: 'restart' | 'stop' | 'self-test') {
+    if (busy || local || !data?.deployEnabled || !data.localServicesEnabled) {
+      return;
+    }
+    if (
+      action !== 'self-test' &&
+      !window.confirm((action === 'stop' ? 'Stop ' : 'Restart ') + name + ' for ' + app + '?')
+    ) {
+      return;
+    }
+    busy = test.disabled = restart.disabled = stop.disabled = true;
+    message.className = 'muted';
+    message.textContent = action === 'self-test' ? 'Starting self-test…' : 'Waiting for the gateway…';
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Myflare-Service': 'control' },
+        body: JSON.stringify({ action }),
+        credentials: 'same-origin',
+        redirect: 'manual',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(90_000),
+      });
+      if (response.status === 401 || response.status === 403 || response.type === 'opaqueredirect') {
+        return signIn();
+      }
+      const payload: unknown = await response.json();
+      if (!response.ok || !isRecord(payload) || typeof payload.result !== 'string') {
+        message.className = 'alert';
+        message.textContent = 'Request rejected. Check the service logs before retrying.';
+      } else {
+        message.textContent = payload.result;
+      }
+      if (action === 'self-test' || !response.ok) {
+        toggleEvents(true);
+      }
+    } catch {
+      message.className = 'alert';
+      message.textContent = 'No confirmation received. Check the service status before retrying.';
+    } finally {
+      busy = false;
+      void refresh();
+    }
+  }
+  restart.onclick = () => run('restart');
+  stop.onclick = () => run('stop');
+  test.onclick = () => run('self-test');
+
+  function update(service: Service) {
+    const { runtime, status, startedAt, restarts, pid } = service;
+    const running = status === 'running';
+    const failed = ['stopped', 'unhealthy', 'failed'].includes(status);
+    state.className = 'status ' + (running ? 'running' : failed ? 'stopped' : 'waiting');
+    state.textContent = status.charAt(0).toUpperCase() + status.slice(1);
+    meta.textContent = [
+      runtime === 'node' ? 'Node.js' : 'Python',
+      pid && 'PID ' + pid,
+      startedAt && 'Up ' + duration(startedAt),
+      count(restarts) + (restarts === 1 ? ' restart' : ' restarts'),
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    hash.textContent = service.sha256;
+    blocked.hidden = status !== 'blocked';
+    const writable = !local && data?.deployEnabled && data.localServicesEnabled && status !== 'blocked';
+    restart.hidden = stop.hidden = !writable;
+    test.hidden = !writable || !service.selfTest;
+    restart.disabled = busy;
+    stop.disabled = busy || (!pid && status !== 'retrying');
+    test.disabled = busy || !running;
+    void readEvents();
+  }
+  return { card, update };
+}
+
+// Keep the same controls, keyboard focus and log position across five-second polls.
+const serviceCards = new Map<string, ReturnType<typeof serviceCard>>();
+function renderServices(app: App) {
+  const services = app.services ?? [];
+  $('#services').hidden = services.length === 0;
+  $('#service-count').textContent =
+    services.filter((s) => s.status === 'running').length + ' / ' + services.length + ' running';
+  for (const [name, view] of serviceCards) {
+    if (!services.some((s) => s.name === name)) {
+      view.card.remove();
+      serviceCards.delete(name);
+    }
+  }
+  for (const service of services) {
+    let view = serviceCards.get(service.name);
+    if (!view) {
+      view = serviceCard(app.name, service.name);
+      serviceCards.set(service.name, view);
+      $('#service-list').append(view.card);
+    }
+    view.update(service);
+  }
+}
+
 async function details() {
   const app = data?.apps.find((a) => a.name === selected);
   if (!app) {
@@ -332,21 +523,14 @@ async function details() {
       return field;
     }),
   );
+  renderServices(app);
   const request = (logsRequest = api('/api/apps/' + encodeURIComponent(app.name) + '/logs', isLogs));
   try {
     const { logs } = await request;
     if (request !== logsRequest || !drawer.open) {
       return;
     }
-    const pre = $('#logs');
-    const follow = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 4;
-    const text = logs || 'No log entries yet.';
-    if (pre.textContent !== text) {
-      pre.textContent = text;
-      if (follow) {
-        pre.scrollTop = pre.scrollHeight;
-      }
-    }
+    showLogs($('#logs'), logs);
   } catch {
     if (request === logsRequest) {
       $('#logs').textContent = 'Logs unavailable. Try refreshing.';
@@ -500,6 +684,26 @@ pack.onchange = async () => {
       return report('Native workerd packages require deployment from the gateway host.', 'alert');
     }
     const existing = data.apps.find((app) => app.name === name);
+    const services = bundle.services === undefined ? {} : bundle.services;
+    if (!isRecord(services)) {
+      throw new Error('Invalid services');
+    }
+    const names = Object.keys(services);
+    if (names.length > 8 || names.some((id) => !/^[a-z0-9][a-z0-9_-]{0,62}$/.test(id))) {
+      throw new Error('Invalid service names');
+    }
+    if (names.length && !data.localServicesEnabled) {
+      return report('Local services are disabled on this gateway.', 'alert');
+    }
+    if (existing?.services?.some((service) => !names.includes(service.name))) {
+      return report('This update omits an existing service. Only a local deployment can remove it.', 'alert');
+    }
+    $('#deploy-services').hidden = $('#service-warning').hidden = !names.length;
+    $('#service-warning').className = data.serviceAutoApprove ? 'alert' : 'muted';
+    $('#service-warning').textContent = data.serviceAutoApprove
+      ? 'Automatic approval is enabled. This upload can run new or changed programs on the gateway. Review their code and dependencies before deploying.'
+      : 'Before deploying, make sure the gateway administrator has approved these scripts and their dependencies.';
+    $('#deploy-services dd').textContent = names.join(', ');
     const target = host ?? existing?.host ?? (data.domain ? name + '.' + data.domain : undefined);
     if (host === null || (target !== undefined && (!validHost(target) || target === location.hostname))) {
       return report('This package specifies an invalid or reserved hostname.', 'alert');
@@ -673,6 +877,8 @@ publish.onclick = async () => {
 $('#close').onclick = () => drawer.close();
 drawer.onclose = () => {
   selected = logsRequest = undefined;
+  serviceCards.clear();
+  $('#service-list').replaceChildren();
   $('#logs').textContent = '';
 };
 drawer.onclick = (event) => {

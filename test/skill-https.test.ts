@@ -12,6 +12,7 @@ import { test } from 'vite-plus/test';
 import { promisify } from 'node:util';
 import { parseSkillOutput } from './skill-output.ts';
 import { deploymentLimits } from '../skills/myflare-deploy/scripts/access.ts';
+import { serviceDigest } from '../src/service-manifest.ts';
 
 const exec = promisify(execFile);
 
@@ -82,6 +83,17 @@ basicConstraints = critical, CA:TRUE
     };
     let deployed = false;
     let scenario = 'ok';
+    let capabilities: { localServicesEnabled?: boolean; serviceAutoApprove?: boolean } = {};
+    const running = {
+      name: 'relay',
+      runtime: 'python',
+      status: 'running',
+      selfTest: true,
+      startedAt: 1,
+      pid: 42,
+      restarts: 0,
+    };
+    let services: Array<typeof running & { sha256: string; source?: string; logs?: string }> | undefined;
     let limits: { maxDeploymentBytes?: number; chunkBytes?: number } = {};
     async function handle(req: IncomingMessage, res: ServerResponse) {
       const body = await buffer(req);
@@ -113,7 +125,12 @@ basicConstraints = critical, CA:TRUE
           return res.writeHead(403).end('never-print-this');
         }
         return res.end(
-          JSON.stringify({ ...limits, deployEnabled: scenario !== 'disabled', apps: deployed ? [app] : [] }),
+          JSON.stringify({
+            ...limits,
+            ...capabilities,
+            deployEnabled: scenario !== 'disabled',
+            apps: deployed ? [{ ...app, services }] : [],
+          }),
         );
       }
       if (req.url === '/api/deploy') {
@@ -139,6 +156,9 @@ basicConstraints = critical, CA:TRUE
               }),
             );
           }
+        }
+        if (scenario === '422') {
+          return res.writeHead(422).end('never-print-this');
         }
         deployed = true;
         const sha256 = scenario === 'mismatch' ? 'wrong' : createHash('sha256').update(release).digest('hex');
@@ -188,7 +208,7 @@ esac
     };
     async function run(...args: Array<string>) {
       const { stdout, stderr } = await exec(process.execPath, [helper, ...args], { env, timeout: 10_000 });
-      assert.doesNotMatch(stdout + stderr, /fake\.private\.jwt/);
+      assert.doesNotMatch(stdout + stderr, /fake\.private\.jwt|never-print-this/);
       return parseSkillOutput(stdout);
     }
     await assert.rejects(run('status'), /Set MYFLARE_ADMIN/);
@@ -328,6 +348,95 @@ esac
     app.host = 'demo.example.com';
     app.url = 'http://demo.example.com';
     await assert.rejects(update(), /Unexpected gateway app URL/);
+    app.url = 'https://demo.example.com';
+
+    // Include a private script in the same release. The helper prints only digests and safe metadata.
+    const folder = join(root, 'project');
+    const spec = {
+      runtime: 'python' as const,
+      entry: 'services/relay.py',
+      args: ['never-print-this'],
+      selfTest: true,
+    };
+    const script = 'raise RuntimeError("never-print-this")';
+    const source = Buffer.from(script).toString('base64');
+    const scriptSha256 = createHash('sha256').update(script).digest('hex');
+    const approvalSha256 = serviceDigest(app.name, 'relay', { ...spec, source });
+    await mkdir(join(folder, 'services'), { recursive: true });
+    await mkdir(join(folder, 'public'));
+    await writeFile(join(folder, 'public/index.html'), 'ok');
+    await writeFile(
+      join(folder, 'wrangler.json'),
+      JSON.stringify({
+        name: app.name,
+        compatibility_date: '2026-01-01',
+        assets: { directory: 'public' },
+      }),
+    );
+    await writeFile(join(folder, 'myflare.json'), JSON.stringify({ services: { relay: spec } }));
+    await writeFile(join(folder, spec.entry), script);
+    const preview = await run('plan', folder);
+    assert.deepEqual(preview.services, [
+      { name: 'relay', runtime: 'python', entry: spec.entry, scriptSha256, approvalSha256 },
+    ]);
+    assert.ok(!JSON.stringify(preview).includes(source));
+    const serviceFile = join(root, 'private.myflare');
+    await run('pack', folder, '--out', serviceFile);
+    assert.deepEqual(await run('inspect', serviceFile), preview);
+
+    const deployService = () => run('deploy', folder, '--update');
+    const beforeServices = post().length;
+    await assert.rejects(deployService(), /Local Services are unavailable/);
+    capabilities = { localServicesEnabled: false, serviceAutoApprove: false };
+    await assert.rejects(deployService(), /Local Services are unavailable/);
+    assert.equal(post().length, beforeServices);
+    capabilities.localServicesEnabled = true;
+    scenario = '422';
+    await assert.rejects(deployService(), (error: Error) => {
+      assert.match(error.message, /Local Service policy/);
+      assert.doesNotMatch(error.message, /never-print-this/);
+      return true;
+    });
+
+    scenario = 'ok';
+    capabilities.serviceAutoApprove = true;
+    services = [{ ...running, sha256: approvalSha256, source, logs: 'never-print-this' }];
+    const serviceReceipt = await deployService();
+    assert.equal(serviceReceipt.sha256, preview.sha256);
+    assert.deepEqual(serviceReceipt.services, [{ ...running, approvalSha256 }]);
+    const status = await run('status', '--name', app.name);
+    assert.equal(status.localServicesEnabled, true);
+    assert.equal(status.serviceAutoApprove, true);
+    assert.deepEqual(status.apps, [
+      { name: app.name, host: app.host, state: 'running', services: serviceReceipt.services },
+    ]);
+    const afterServices = post().length;
+    await assert.rejects(update(), /remove a Local Service/);
+    assert.equal(post().length, afterServices);
+    services = [{ ...running, sha256: scriptSha256 }];
+    await assert.rejects(deployService(), /expected running version/);
+    services = [{ ...running, sha256: approvalSha256, status: 'stopped' }];
+    await assert.rejects(deployService(), /expected running version/);
     assert.ok(calls.every((call) => call.path !== '/other' && call.token === 'fake.private.jwt'));
   },
 );
+
+test('the skill refuses an old or stale bundler before it can omit myflare.json', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'myflare-legacy-'));
+  t.onTestFinished(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, 'dist'));
+  await writeFile(join(root, 'myflare.json'), '{"services":{}}');
+  await writeFile(
+    join(root, 'dist/project.js'),
+    'export function bundle() { throw new Error("bundler called"); }',
+  );
+  for (const version of ['0.8.2', '0.9.0']) {
+    await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'myflare', type: 'module', version }));
+    await assert.rejects(
+      exec(process.execPath, ['skills/myflare-deploy/scripts/myflare.ts', 'plan', root], {
+        env: { ...process.env, MYFLARE_CLIENT_DIR: root },
+      }),
+      /Local Services require Myflare 0.9.0/,
+    );
+  }
+});

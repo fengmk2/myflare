@@ -100,7 +100,13 @@ node dist/cli.js deploy /path/to/hello --host hello.localhost
 
 Myflare bundles JavaScript and TypeScript with esbuild. The gateway owns hostnames and drops deployment settings like `routes` and `account_id`. For a prebuilt JS entry point, `no_bundle: true` snapshots the modules under its directory, including WebAssembly, text and binary imports. Keep that directory dedicated to build output. A static site can use `assets.directory` without a JS entry point.
 
-## Local services
+## Local Services
+
+Run a Python or Node.js helper alongside a Worker or Void app. Declare the script in `myflare.json`, keep it outside public assets and grant only the capabilities it needs on the host. The gateway checks approval, starts the service with the app and monitors its health. Local Services are disabled by default.
+
+See [Local Services](docs/local-services.md) for the media helper example, host policy and CLI commands. To update an existing service with the deployment skill, follow [Redeploy from another computer](docs/local-services.md#redeploy-from-another-computer).
+
+## Native workerd services
 
 Myflare uses [workerd's native services](https://workerd.dev/docs/cloudflare-compat/#services) with `--experimental` on one machine. Experimental APIs can change when upgrading workerd. Data is scoped to the app name. Deploying an existing Cloudflare binding creates or opens a **local** resource. It never copies production data from Cloudflare.
 

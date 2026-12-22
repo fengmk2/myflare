@@ -18,6 +18,7 @@ async function fixture(
   access?: Parameters<typeof startDashboard>[3],
   deploy?: Parameters<typeof startDashboard>[4],
   limits?: Parameters<typeof startDashboard>[5],
+  serviceControl?: Parameters<typeof startDashboard>[6],
 ) {
   const apps = [{ name: 'demo_1', host: 'demo.localhost' }];
   const reads: Array<string> = [];
@@ -37,6 +38,7 @@ async function fixture(
     access,
     deploy,
     limits,
+    serviceControl,
   );
   t.onTestFinished(() => {
     server.close();
@@ -199,6 +201,105 @@ const access = {
 const signed = { host: access.host, 'cf-access-jwt-assertion': 'signed' };
 const upload = { ...signed, 'content-type': 'application/json', 'x-myflare-deploy': 'create' };
 const limits = { maxDeploymentBytes: 64, chunkBytes: 16 };
+
+const servicePath = '/api/apps/demo_1/services/media-helper';
+const controlHeaders = {
+  ...signed,
+  origin: 'https://' + access.host,
+  'x-myflare-service': 'control',
+  'content-type': 'application/json',
+};
+
+test('service logs require dashboard authorization and never invoke a write', async (t) => {
+  const reads: Array<Array<unknown>> = [];
+  const { call, authorization } = await fixture(t, access, undefined, undefined, async (...args) => {
+    reads.push(args);
+    return 'Service online';
+  });
+  const path = servicePath + '/logs';
+  assert.equal((await call(path)).status, 401);
+  assert.equal((await call(path, { host: access.host, authorization })).status, 403);
+  assert.equal((await call(path, controlHeaders, 'POST', '{"action":"stop"}')).status, 405);
+  assert.equal((await call(servicePath, signed)).status, 405);
+  for (const service of ['../other', '..', '%2e%2e', 'invalid/path', 'invalid%2Fpath', 'foo.bar']) {
+    const url = '/api/apps/demo_1/services/' + service;
+    assert.equal((await call(url + '/logs', signed)).status, 404);
+    assert.notEqual((await call(url, controlHeaders, 'POST', '{"action":"restart"}')).status, 200);
+  }
+  assert.deepEqual(reads, []);
+  for (const headers of [signed, { authorization }]) {
+    const result = await call(path, headers);
+    assert.equal(result.status, 200);
+    assert.deepEqual(JSON.parse(result.body), { logs: 'Service online' });
+  }
+  assert.deepEqual(reads, [
+    ['demo_1', 'media-helper', 'logs'],
+    ['demo_1', 'media-helper', 'logs'],
+  ]);
+});
+
+test('service controls require the pinned owner, exact origin, custom header and one bounded action', async (t) => {
+  const calls: Array<Array<unknown>> = [];
+  const { call, authorization, origin } = await fixture(t, access, undefined, undefined, async (...args) => {
+    calls.push(args);
+    return 'Accepted';
+  });
+  const body = '{"action":"restart"}';
+  for (const change of [
+    { 'cf-access-jwt-assertion': 'viewer' },
+    { 'cf-access-jwt-assertion': 'unavailable' },
+    { 'cf-access-jwt-assertion': ['signed', 'signed'] },
+    { origin: 'https://example.com' },
+    { 'x-myflare-service': ['control', 'control'] },
+    { 'sec-fetch-site': 'same-site' },
+  ]) {
+    const response = await call(servicePath, { ...controlHeaders, ...change }, 'POST', body);
+    assert.equal(response.status, 403);
+  }
+  for (const missing of ['origin', 'x-myflare-service']) {
+    const headers: Headers = { ...controlHeaders };
+    delete headers[missing];
+    assert.equal((await call(servicePath, headers, 'POST', body)).status, 403);
+  }
+  const local = { 'x-myflare-service': 'control', 'content-type': 'application/json', authorization, origin };
+  assert.equal((await call(servicePath, local, 'POST', body)).status, 403);
+  for (const change of [{ 'content-type': 'text/plain' }, { 'content-encoding': 'gzip' }]) {
+    assert.equal((await call(servicePath, { ...controlHeaders, ...change }, 'POST', body)).status, 415);
+  }
+  for (const input of ['{', 'null', '{}', '{"action":"approve"}', '{"action":"restart","args":[]}']) {
+    assert.equal((await call(servicePath, controlHeaders, 'POST', input)).status, 400);
+  }
+  assert.equal((await call(servicePath, controlHeaders, 'POST', body.padEnd(129))).status, 413);
+  assert.deepEqual(calls, []);
+  const actions = ['restart', 'stop', 'self-test'];
+  for (const action of actions) {
+    const result = await call(servicePath, controlHeaders, 'POST', JSON.stringify({ action }));
+    assert.equal(result.status, 200);
+    assert.deepEqual(JSON.parse(result.body), { result: 'Accepted' });
+  }
+  assert.deepEqual(
+    calls,
+    actions.map((a) => ['demo_1', 'media-helper', a, 'signed']),
+  );
+});
+
+test('service control errors omit private details and do not authorize approval', async (t) => {
+  const { call } = await fixture(t, access, undefined, undefined, async (_name, _id, action) => {
+    if (action === 'restart') {
+      throw new DeploymentError(403, 'Private authorization error');
+    }
+    throw new Error('Private process details');
+  });
+  const logs = await call(servicePath + '/logs', signed);
+  const restart = await call(servicePath, controlHeaders, 'POST', '{"action":"restart"}');
+  const stop = await call(servicePath, controlHeaders, 'POST', '{"action":"stop"}');
+  assert.equal(logs.status, 404);
+  assert.equal(restart.status, 403);
+  assert.equal(stop.status, 409);
+  for (const result of [logs, restart, stop]) {
+    assert.ok(!result.body.includes('Private'));
+  }
+});
 
 test('only the pinned Access identity can discover and submit deployments', async (t) => {
   const submitted: Array<unknown> = [];

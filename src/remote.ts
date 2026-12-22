@@ -77,7 +77,11 @@ export function parseRelease(body: Buffer) {
     if (data.native) {
       throw new DeploymentError(400, 'Native workerd configurations require local deployment.');
     }
-    if (Object.keys(data).some((k) => !['source', 'config', 'assets', 'modules', 'migrations'].includes(k))) {
+    if (
+      Object.keys(data).some(
+        (k) => !['source', 'config', 'assets', 'modules', 'migrations', 'services'].includes(k),
+      )
+    ) {
       throw new Error();
     }
     const config = data.config;

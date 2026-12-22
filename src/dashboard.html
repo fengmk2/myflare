@@ -560,6 +560,71 @@
       #close {
         padding: 8px;
       }
+      #services {
+        margin-bottom: 24px;
+      }
+      .service {
+        margin-top: 12px;
+        border: 1px solid var(--line);
+        border-radius: 11px;
+        padding: 14px;
+        overflow-wrap: anywhere;
+      }
+      .service h4 {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 600;
+      }
+      .service .spread,
+      .service .controls {
+        flex-wrap: wrap;
+        gap: 7px;
+      }
+      .service .status.waiting:before {
+        background: #da921b;
+      }
+      .service p {
+        margin-top: 6px;
+      }
+      .service summary {
+        cursor: pointer;
+        font-size: 12px;
+        width: fit-content;
+      }
+      .service details {
+        margin-top: 6px;
+      }
+      .service code {
+        font-size: 12px;
+        user-select: all;
+      }
+      .service .controls {
+        margin-top: 12px;
+      }
+      .service .control {
+        padding: 0 10px;
+        height: 33px;
+      }
+      .service .control[aria-expanded='true'] {
+        border-color: #f8c6ad;
+        background: #fff4ee;
+        color: #ac4013;
+      }
+      .service button:disabled {
+        cursor: not-allowed;
+      }
+      .service pre {
+        min-height: 0;
+        max-height: 220px;
+        padding: 12px;
+        margin-bottom: 0;
+      }
+      .service [role='status'] {
+        font-size: 13px;
+      }
+      .service [role='status']:empty {
+        display: none;
+      }
       dl {
         margin: 15px 0 24px;
         display: grid;
@@ -1045,6 +1110,13 @@
         ></a>
         <div id="state" class="status"></div>
         <dl></dl>
+        <section id="services" aria-labelledby="services-title" hidden>
+          <div class="spread">
+            <h3 id="services-title">Local services</h3>
+            <span class="muted" id="service-count"></span>
+          </div>
+          <div id="service-list"></div>
+        </section>
         <div class="spread">
           <h3>Worker logs</h3>
           <span class="muted">Last 50 lines</span>
@@ -1088,6 +1160,10 @@
             <dt>Migration files</dt>
             <dd></dd>
           </div>
+          <div id="deploy-services" hidden>
+            <dt>Local services</dt>
+            <dd></dd>
+          </div>
           <div>
             <dt>SHA-256</dt>
             <dd id="digest"></dd>
@@ -1096,6 +1172,7 @@
         <p id="migration-warning" class="muted">
           Pending SQL runs before startup. Rolling back the code keeps committed database changes.
         </p>
+        <p id="service-warning" hidden></p>
         <label id="replace-release"><input id="confirm" type="checkbox" /><span></span></label>
       </section>
       <div id="deploy-result" role="status" aria-live="polite" hidden></div>

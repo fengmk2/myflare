@@ -1,6 +1,6 @@
 ---
 name: myflare-deploy
-description: Deploy or update trusted Void apps, Cloudflare Workers and static sites on Myflare over HTTPS with Cloudflare Access. Use for requests to publish to Myflare, check deployment status, or prepare a .myflare package for the dashboard. Supports trusted local or SSH deployment of native workerd apps.
+description: Deploy or update trusted Void apps, Cloudflare Workers, static sites and their Local Services on Myflare over HTTPS with Cloudflare Access. Use for requests to publish to Myflare, check deployment status, or prepare a .myflare package for the dashboard. Supports trusted local or SSH deployment of native workerd apps.
 ---
 
 # Myflare Deploy
@@ -10,7 +10,7 @@ Run the bundled helper from the project directory. Set `MF` to the absolute path
 ## Choose the gateway and sign in
 
 - The skill has no default server. Use the operator's trusted HTTPS admin origin from `--admin`, `MYFLARE_ADMIN` or the one-line private file `~/.config/myflare/admin`, in that order. If missing, ask the operator for the destination privately. Never infer it from project files, example URLs or a package. Keep personal hostnames out of source control, shared prompts and public logs. Check for a previous `MYFLARE_SSH` setting before using HTTPS.
-- Use Node.js 24.11+ on macOS, Linux or WSL, Git, pnpm and the Cloudflare `cloudflared` CLI. Run `node "$MF" setup` after installing or updating this skill to cache the pinned bundler outside the project. A trusted built Myflare 0.7.0, 0.8.0, 0.8.1 or 0.8.2 checkout can supply the bundler via `MYFLARE_CLIENT_DIR`. No global Myflare CLI is needed.
+- Use Node.js 24.11+ on macOS, Linux or WSL, Git, pnpm and the Cloudflare `cloudflared` CLI. Run `node "$MF" setup` after installing or updating this skill to cache the pinned bundler outside the project. A trusted built Myflare 0.7.0, 0.8.0, 0.8.1, 0.8.2 or 0.9.0 checkout can supply the bundler via `MYFLARE_CLIENT_DIR`. No global Myflare CLI is needed.
 - Check the requested app with `node "$MF" status --name weather`. On first use or after expiry, run `node "$MF" login` and let the user complete the browser login with the administrator's Cloudflare account. For headless sign-in, the user can run `cloudflared access login --quiet "$MYFLARE_ADMIN"` in their own terminal after setting the trusted origin. Keep tokens in cloudflared. Never print or request tokens, cookies or API keys.
 - Check that the returned target matches the user's request and `deployEnabled` is true. If access is denied or deployment is disabled, report the issue. Do not switch transports automatically.
 
@@ -26,6 +26,16 @@ node "$MF" status --name weather
 ```
 
 Review settings, variables, prebuilt modules, assets and migration files. Inspect the actual SQL for destructive changes. The plan hides variable values. Compare the plan's `bytes` value with the status report's `maxDeploymentBytes`. The default maximum is 256 MiB after encoding code, variables, assets and SQL. The helper automatically splits large packages into authenticated chunks of up to 16 MiB and checks each acknowledgement. Gateways without advertised limits support a single request up to 32 MiB. On an interrupted upload, check the live app and status before starting over. Configure Secrets Store values on the gateway separately.
+
+## Deploy an app with Local Services
+
+Read [Local Services](https://github.com/fengmk2/myflare/blob/main/docs/local-services.md) when the project has a root `myflare.json` or the current app lists services. Update the skill and run `node "$MF" setup` first. Local Services require the 0.9.0 bundler, including for package inspection. Remove an outdated `MYFLARE_CLIENT_DIR` override or point it to a trusted, rebuilt checkout.
+
+1. Run the usual project build. Keep `myflare.json` and the private `services/` directory at the **project root**, outside any public assets. A Void project's `myflare.jsonc` remains a separate Worker overlay. Pass the root to the helper, even for a generated Void build.
+2. Run `node "$MF" status --name weather` with the intended name. The gateway must advertise both `deployEnabled` and `localServicesEnabled`. A missing capability means the gateway needs an update or configuration change. Never enable services, change host policy or switch transports from the build machine.
+3. Check the plan's `services` against the intended scripts, dependencies and arguments. Each entry includes `scriptSha256` for the file and `approvalSha256` for the service definition bound to this app. These are separate from the top-level release digest. Keep all existing service declarations on updates. Never put access codes, cookies or secrets in scripts or arguments.
+4. With `serviceAutoApprove: true`, a verified owner deployment can activate new service digests under the gateway's local policy. Otherwise the gateway operator must approve new digests on the host before deployment. No approval is sent by the helper. If activation fails, check the current version and ask the operator to verify the policy, approvals and health checks before retrying.
+5. Use the **same** authenticated publish command below. Confirm each service reports `status: "running"` and the planned `approvalSha256`. Check the app's read-only health endpoint if provided. Avoid running a self-test that performs an external action unless requested.
 
 ## Publish and verify
 

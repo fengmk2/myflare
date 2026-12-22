@@ -20,6 +20,7 @@ import {
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { isReadable } from 'node:stream';
+import { validateServices } from './service-manifest.ts';
 import { applyMigrations, validateMigrations } from './migrations.ts';
 import { appName, home, workerd } from './project.ts';
 import type { Bundle } from './project.ts';
@@ -83,7 +84,7 @@ export function validateBundle(bundle: unknown): asserts bundle is Bundle {
   }
   const { main, assets } = bundle.config;
   if (bundle.native) {
-    if (!bundle.source || main || assets || bundle.migrations) {
+    if (!bundle.source || main || assets || bundle.migrations || bundle.services !== undefined) {
       throw new Error('Invalid native bundle');
     }
     return;
@@ -104,6 +105,7 @@ export function validateBundle(bundle: unknown): asserts bundle is Bundle {
     throw new Error('Invalid asset directory');
   }
   validateMigrations(bundle.migrations, bundle.config);
+  validateServices(bundle.services, bundle.assets);
 }
 
 function workerEnv(name: string, bundle: Bundle) {
