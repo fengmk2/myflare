@@ -197,7 +197,9 @@ Find a running app in Activity Monitor or `ps` by searching for `mf-<app>`. For 
 ps -ax -o pid=,args= | grep '[m]f-.* serve '
 ```
 
-On macOS, Myflare uses a hard link to the installed workerd executable. Linux uses a symbolic link. If the filesystem prevents linking, the command line still shows the app name but the process monitor may show `workerd`. Use the dashboard PID to confirm a match.
+On macOS, each Worker gets a private executable cloned on APFS or copied on other volumes. Linux uses a symbolic link. If the gateway cannot create the named executable, the command line still shows the app name but the process monitor may show `workerd`.
+
+[Local Services](docs/local-services.md#monitor-and-control-a-service) run as `mf-<service>@<app>`. A self-test runs separately as `mf-test-<service>@<app>`. Use the dashboard PID to confirm a match when names are truncated.
 
 With the gateway running, open the read-only dashboard from the same operating system account.
 
@@ -391,6 +393,12 @@ Edit TypeScript source files and rebuild before deploying. The browser clients a
 The published CLI runs on Node.js without Vite+. The agent skill uses Node.js's built-in TypeScript support and can be copied without installing the repository's development dependencies.
 
 Renovate waits a day after each release before proposing dependency updates for either project. It also refreshes both lockfiles weekly. Review and merge these PRs manually. The [configuration](renovate.json) groups Vite+ with its Vite alias and workerd with the Workers types.
+
+## Publish the CLI
+
+Merge the stable version bump in `package.json` into `main`. Open [Publish to npm](https://github.com/fengmk2/myflare/actions/workflows/publish.yml), choose **Run workflow** on `main` and enter the exact version without a leading `v`. The workflow checks the version, runs the test suite and builds the package on macOS. A separate job verifies the tarball checksum and publishes it as `latest` with provenance.
+
+The npm trusted publisher is bound to `fengmk2/myflare`, `publish.yml` and the `npm-publish` GitHub environment. Only the publish job requests an OIDC token. Keep the environment restricted to the `main` branch. No npm token is required in GitHub secrets.
 
 ## License
 

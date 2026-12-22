@@ -1,3 +1,4 @@
+import { createExecutable } from './process-executable.ts';
 import { isRecord } from './values.ts';
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
@@ -5,18 +6,16 @@ import { once } from 'node:events';
 import {
   closeSync,
   fstatSync,
-  linkSync,
   lstatSync,
   readlinkSync,
-  statSync,
   mkdirSync,
   mkdtempSync,
   openSync,
   readSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import type { BigIntStats } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { isReadable } from 'node:stream';
@@ -130,9 +129,8 @@ function workerEnv(name: string, bundle: Bundle) {
   return env;
 }
 
-// macOS derives a process name from its executable. Keep one private link per
-// app for the life of the gateway, including restarts, updates and rollbacks.
-const processLinks = new Map<string, string>();
+// Reuse each app's private executable across restarts, updates and rollbacks.
+const processLinks = new Map<string, { file: string; identity: BigIntStats }>();
 
 function removeLinkDirectory(directory: string) {
   try {
@@ -143,27 +141,27 @@ function removeLinkDirectory(directory: string) {
 }
 
 export function releaseProcessLink(name: string) {
-  const file = processLinks.get(name);
-  if (file) {
+  const existing = processLinks.get(name);
+  if (existing) {
     processLinks.delete(name);
-    removeLinkDirectory(dirname(file));
+    removeLinkDirectory(dirname(existing.file));
   }
 }
 
 function executableFor(name: string, label: string) {
   const existing = processLinks.get(name);
   if (existing) {
-    // Only reuse our own link if it still targets the installed runtime.
-    const actual = lstatSync(existing);
-    if (process.platform === 'linux') {
-      if (actual.isSymbolicLink() && readlinkSync(existing) === workerd) {
-        return existing;
-      }
-    } else {
-      const expected = statSync(workerd);
-      if (actual.isFile() && actual.dev === expected.dev && actual.ino === expected.ino) {
-        return existing;
-      }
+    const { file, identity } = existing;
+    const actual = lstatSync(file, { bigint: true });
+    if (
+      actual.dev === identity.dev &&
+      actual.ino === identity.ino &&
+      actual.ctimeNs === identity.ctimeNs &&
+      (process.platform === 'linux'
+        ? actual.isSymbolicLink() && readlinkSync(file) === workerd
+        : actual.isFile())
+    ) {
+      return file;
     }
     throw new Error('Unexpected workerd executable for ' + name);
   }
@@ -172,15 +170,11 @@ function executableFor(name: string, label: string) {
   try {
     dir = mkdtempSync(join(home, '.runtime-'));
     const file = join(dir, label);
-    if (process.platform === 'linux') {
-      symlinkSync(workerd, file);
-    } else {
-      linkSync(workerd, file);
-    }
-    processLinks.set(name, file);
+    createExecutable(workerd, file);
+    processLinks.set(name, { file, identity: lstatSync(file, { bigint: true }) });
     return file;
   } catch {
-    // For example, hard links cannot cross volumes. Keep the label in ps.
+    // Keep the label in ps even if a private executable cannot be created.
     if (dir) {
       removeLinkDirectory(dir);
     }

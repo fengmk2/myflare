@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { link, mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -222,11 +222,12 @@ async function dashboardSnapshot(origin: string, hash: string) {
 test('workerd process names distinguish apps and survive restarts', { timeout: 30_000 }, async (t) => {
   const { cli, root, stop } = await fixture(t, 'example.test');
   const { workerd } = await import('../src/project.ts');
-  const createLink = process.platform === 'linux' ? symlink : link;
-  const canLink = await createLink(workerd, join(root, 'probe')).then(
-    () => true,
-    () => false,
-  );
+  const canName =
+    process.platform !== 'linux' ||
+    (await symlink(workerd, join(root, 'probe')).then(
+      () => true,
+      () => false,
+    ));
   const { stdout } = await cli('dashboard', '--port', String(await freePort()), '--no-open');
   const { origin, hash } = new URL(stdout.trim());
   async function checkNames() {
@@ -240,7 +241,7 @@ test('workerd process names distinguish apps and survive restarts', { timeout: 3
       const ps = async (column: string) =>
         (await promisify(execFile)('ps', ['-p', String(pid), '-o', column + '='])).stdout.trim();
       assert.ok((await ps('args')).startsWith('mf-' + name + ' serve '));
-      if (canLink) {
+      if (canName) {
         assert.equal(await ps(field), 'mf-' + name);
       }
     }
@@ -248,18 +249,32 @@ test('workerd process names distinguish apps and survive restarts', { timeout: 3
   await cli('deploy', 'examples/counter', '--name', 'alpha');
   await cli('deploy', 'examples/counter', '--name', 'beta-2');
   await checkNames();
-  const processLinks = async () =>
-    (await readdir(join(root, 'home'))).filter((entry) => entry.startsWith('.runtime-')).sort();
+  async function processLinks() {
+    const home = join(root, 'home');
+    const directories = (await readdir(home)).filter((entry) => entry.startsWith('.runtime-')).sort();
+    return Promise.all(
+      directories.map(async (directory) => {
+        const [label] = await readdir(join(home, directory));
+        const { dev, ino } = await stat(join(home, directory, label), { bigint: true });
+        return { directory, label, dev, ino };
+      }),
+    );
+  }
   const original = await processLinks();
-  if (canLink) {
-    assert.equal(original.length, 2);
+  if (canName) {
+    assert.deepEqual(original.map(({ label }) => label).sort(), ['mf-alpha', 'mf-beta-2']);
+    if (process.platform === 'darwin') {
+      // macOS resolves executable paths by inode even when ps shows the right argv[0].
+      const files = [...original, await stat(workerd, { bigint: true })];
+      assert.equal(new Set(files.map(({ dev, ino }) => String(dev) + ':' + String(ino))).size, 3);
+    }
   }
   await cli('route', 'alpha', '--host', 'renamed.example.test');
   await cli('restart', 'beta-2');
   await checkNames();
   assert.deepEqual(await processLinks(), original);
   await cli('delete', 'beta-2');
-  if (canLink) {
+  if (canName) {
     assert.equal((await processLinks()).length, 1);
   }
   await stop();
@@ -749,6 +764,7 @@ test(
 import {readFileSync,writeFileSync} from 'node:fs';
 import {createServer,connect} from 'node:net';
 import assert from 'node:assert/strict';
+assert.equal(process.execPath.split('/').pop(),process.argv.includes('--self-test')?'mf-test-helper@demo':'mf-helper@demo');
 assert.equal(process.env.MYFLARE_SECRET_SENTINEL,undefined);
 assert.equal(process.env.MYFLARE_HOME,undefined);
 assert.equal(process.argv[2],process.env.MYFLARE_HOST);
@@ -790,6 +806,8 @@ else setInterval(()=>{},1000);`;
     const current = await state();
     assert.equal(current.status, 'running');
     assert.equal(current.sha256, original);
+    const ps = await promisify(execFile)('/bin/ps', ['-p', String(current.pid), '-o', 'ucomm=']);
+    assert.equal(ps.stdout.trim(), 'mf-helper@demo');
     assert.match((await control('self-test')).stdout, /PASS/);
     assert.doesNotMatch((await control('logs')).stdout, /PRIVATE_OUTPUT/);
     await assert.rejects(cli('route', 'demo', '--host', 'second.test'), /approval required/);

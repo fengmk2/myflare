@@ -78,7 +78,7 @@ function runProcess(job: Job, log: (message: string) => void, test: boolean) {
     }
     return { code, passed: code === 0 && /^PASS(?:$|:)/m.test(sample) };
   });
-  return { child, stop, finished };
+  return { child, stop, finished, ready: job.ready };
 }
 
 class Instance {
@@ -168,7 +168,8 @@ class Instance {
     });
     const check = spec.healthCheck;
     const deadline = Date.now() + 15_000;
-    do {
+    await Promise.race([run.ready, run.finished, delay(15_000, undefined, { ref: false })]);
+    while (Date.now() < deadline) {
       await delay(check ? 350 : 300);
       if (this.run !== run) {
         throw new Error('Local service exited during startup.');
@@ -184,7 +185,7 @@ class Instance {
         }
         return;
       }
-    } while (Date.now() < deadline);
+    }
     if (this.run === run) {
       await this.stop();
       this.status = 'failed';

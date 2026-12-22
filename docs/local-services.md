@@ -150,6 +150,8 @@ If an older standalone helper still runs under launchd or systemd, stop that one
 
 Open the dashboard, select the app and look under **Local services** for status, PID, uptime, restarts and the service digest. **Logs** shows recent lifecycle events. Myflare discards raw service output to avoid exposing credentials. Local dashboard sessions are read-only. The authenticated owner can restart, stop or run an enabled self-test from the remote dashboard.
 
+For an app named `media`, look for `mf-media` (Worker), `mf-youtube-helper@media` (service) and `mf-test-youtube-helper@media` (temporary self-test). The gateway supervises the Worker and the service separately. A process monitor may shorten long names or show the Linux sandbox wrapper. Match the PID with the dashboard or `myflare services media`.
+
 On the gateway, choose the command you need. Set the trusted Access origin for writes on protected gateways.
 
 | Task                | Gateway command                                                              |

@@ -1,6 +1,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -8,12 +9,14 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { promisify } from 'node:util';
-import { home } from './project.ts';
+import { createExecutable } from './process-executable.ts';
+import { appName, home } from './project.ts';
 import { serviceDigest } from './service-manifest.ts';
 import type { ServiceSpec } from './service-manifest.ts';
 import { isRecord } from './values.ts';
@@ -340,6 +343,29 @@ function linuxProfile(dir: string, scratch: string, python: string, node: string
   return args;
 }
 
+// Keep executable files in the read-only code tree, never in writable scratch.
+// Recreate the venv layout around each named interpreter so it finds the
+// approved packages and, on macOS, its executable-relative shared library.
+function serviceExecutable(launcher: string, label: string, node: string, python: string, prefix: string) {
+  if (!python) {
+    const file = join(launcher, label);
+    createExecutable(node, file);
+    return file;
+  }
+  const venv = dirname(dirname(python));
+  mkdirSync(join(launcher, 'bin'));
+  mkdirSync(join(launcher, 'lib'));
+  copyFileSync(join(venv, 'pyvenv.cfg'), join(launcher, 'pyvenv.cfg'));
+  symlinkSync(join(venv, 'lib/python3.12'), join(launcher, 'lib/python3.12'));
+  const library = 'lib/libpython3.12.dylib';
+  if (mac && existsSync(join(prefix, library))) {
+    symlinkSync(join(prefix, library), join(launcher, library));
+  }
+  const file = join(launcher, 'bin', label);
+  createExecutable(realpathSync(python), file);
+  return file;
+}
+
 export function spawnService(service: Service, port: number, test = false) {
   assertSandbox();
   const rules = permissions(service);
@@ -365,10 +391,28 @@ export function spawnService(service: Service, port: number, test = false) {
     rules.state = leaf;
   }
   const scratch = mkdtempSync(join(realpathSync(root), 'run-'));
-  const clean = () => rmSync(scratch, { recursive: true, force: true });
+  let launcher: string | undefined;
+  const clean = () => {
+    if (launcher) {
+      rmSync(launcher, { recursive: true, force: true });
+    }
+    rmSync(scratch, { recursive: true, force: true });
+  };
   try {
-    const profile = (mac ? macProfile : linuxProfile)(dir, scratch, prefix, node, rules, port);
-    const argv = python ? [python, '-I', '-B', entry] : [node, '--no-addons', entry];
+    const label = (test ? 'mf-test-' : 'mf-') + appName(service.name) + '@' + appName(service.app);
+    launcher = mkdtempSync(join(dir, '.process-'));
+    const executable = serviceExecutable(launcher, label, node, python, prefix);
+    const profile = mac
+      ? macProfile(dir, scratch, prefix, python ? node : executable, rules, port)
+      : linuxProfile(dir, scratch, prefix, node, rules);
+    const argv = python ? [executable, '-I', '-B', entry] : [executable, '--no-addons', entry];
+    // A new Node binary can spend seconds in macOS executable verification.
+    // Signal interpreter startup on otherwise discarded stdout before loading
+    // the entrypoint, so that time cannot satisfy the startup grace period.
+    const waitForNode = mac && !python && !test;
+    if (waitForNode) {
+      argv.splice(1, 0, `--import=data:text/javascript,process.stdout.write('1')`);
+    }
     for (const arg of spec.args ?? []) {
       argv.push(arg === '${MYFLARE_HOST}' ? host : arg === '${MYFLARE_PORT}' ? String(port) : arg);
     }
@@ -394,7 +438,12 @@ export function spawnService(service: Service, port: number, test = false) {
         ...(rules.state ? { MYFLARE_HOME: realpathSync(home) } : null),
       },
     });
-    return { child, scratch, clean, rules };
+    const ready = waitForNode
+      ? new Promise<void>((resolve) => {
+          child.stdout.once('data', () => resolve());
+        })
+      : Promise.resolve();
+    return { child, scratch, clean, rules, ready };
   } catch (error) {
     clean();
     throw error;
