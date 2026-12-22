@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { createServer, get as httpGet, request } from 'node:http';
 import type { ClientRequest, IncomingMessage, Server, ServerResponse } from 'node:http';
 import { connect } from 'node:net';
+import { text } from 'node:stream/consumers';
 import { test, vi } from 'vite-plus/test';
 import type { TestContext } from 'vite-plus/test';
 import { createGateway } from '../src/gateway.ts';
@@ -53,9 +54,10 @@ test(
       req.pipe(res);
     });
     const target = await listen(t, worker);
+    const release = vi.fn();
     const port = await listen(
       t,
-      createGateway((name) => (name === 'demo.example.com' ? target : undefined)),
+      createGateway((name) => (name === 'demo.example.com' ? { port: target, release } : undefined)),
     );
     const req = request({
       host: '127.0.0.1',
@@ -76,8 +78,12 @@ test(
     assert.equal(res.headers['x-hidden'], undefined);
     assert.deepEqual(res.headers['set-cookie'], ['a=1', 'b=2']);
     assert.equal(String((await once(res, 'data'))[0]), 'hello');
+    assert.equal(release.mock.calls.length, 0);
+    const ended = once(res, 'end');
     req.end('world');
     assert.equal(String((await once(res, 'data'))[0]), 'world');
+    await ended;
+    assert.equal(release.mock.calls.length, 1);
   },
 );
 
@@ -88,9 +94,10 @@ test('unknown host gets 404 and an unreachable Worker gets 502', async (t) => {
     worker.close(() => resolve());
   });
   const metrics = new GatewayMetrics();
+  const release = vi.fn();
   const port = await listen(
     t,
-    createGateway((name) => (name === 'demo.test' ? target : undefined), metrics),
+    createGateway((name) => (name === 'demo.test' ? { port: target, release } : undefined), metrics),
   );
   for (const [host, expected] of [
     ['other.test', 404],
@@ -100,6 +107,7 @@ test('unknown host gets 404 and an unreachable Worker gets 502', async (t) => {
     assert.equal(res.statusCode, expected);
     res.resume();
   }
+  assert.equal(release.mock.calls.length, 1);
   assert.equal(metrics.snapshot('other.test').requests, 0);
   assert.equal(metrics.snapshot('demo.test').requests, 1);
   assert.equal(metrics.snapshot('demo.test').errors, 1);
@@ -193,9 +201,10 @@ test('client disconnect closes a streaming upstream response', { timeout: 5000 }
   const worker = createServer((_req, res) => res.write('start'));
   const target = await listen(t, worker);
   const metrics = new GatewayMetrics();
+  const release = vi.fn();
   const port = await listen(
     t,
-    createGateway(() => target, metrics),
+    createGateway(() => ({ port: target, release }), metrics),
   );
   const request = upstreamReply(worker);
   const req = get(port, 'demo.test');
@@ -204,6 +213,7 @@ test('client disconnect closes a streaming upstream response', { timeout: 5000 }
   await once(req, 'response');
   req.destroy();
   await closed;
+  assert.equal(release.mock.calls.length, 1);
   assert.equal(metrics.snapshot('demo.test').requests, 0);
 });
 
@@ -219,7 +229,15 @@ test('forwards WebSocket upgrade, buffered bytes and subsequent traffic', { time
   });
   const target = await listen(t, worker);
   const metrics = new GatewayMetrics();
-  const gateway = createGateway(() => target, metrics);
+  const upgrade = vi.fn();
+  const release = vi.fn();
+  const wake = Promise.withResolvers<void>();
+  const gateway = createGateway(async (_host, req, websocket) => {
+    assert.equal(websocket, true);
+    assert.equal(req.url, '/socket');
+    await wake.promise;
+    return { port: target, release, upgrade };
+  }, metrics);
   const port = await listen(t, gateway);
   const connected = once(gateway, 'connection');
   const client = connect(port, '127.0.0.1');
@@ -231,9 +249,14 @@ test('forwards WebSocket upgrade, buffered bytes and subsequent traffic', { time
   client.write(
     'GET /socket HTTP/1.1\r\nHost: ws.example.com\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\nsecond',
   );
+  await once(gateway, 'upgrade');
+  assert.equal(upgrade.mock.calls.length, 0);
+  wake.resolve();
   let received = '';
   for await (const chunk of client) {
     received += chunk;
+    assert.equal(upgrade.mock.calls.length, 1);
+    assert.equal(release.mock.calls.length, 0);
     assert.equal(metrics.snapshot('ws.example.com').sockets, 1);
     if (received.endsWith('firstsecond')) {
       client.write('third');
@@ -245,8 +268,124 @@ test('forwards WebSocket upgrade, buffered bytes and subsequent traffic', { time
   assert.match(received, /^HTTP\/1\.1 101 /);
   assert.match(received, /\r\n\r\nfirstsecondthird$/);
   await closed;
+  assert.equal(release.mock.calls.length, 1);
   const snapshot = metrics.snapshot('ws.example.com');
   assert.equal(snapshot.sockets, 0);
   assert.equal(snapshot.requests, 1);
   assert.equal(snapshot.errors, 0);
+});
+
+test('internal requests bypass metrics and wake errors return a generic 503', async (t) => {
+  const target = await listen(
+    t,
+    createServer((_req, res) => res.end('ready')),
+  );
+  const metrics = new GatewayMetrics();
+  const release = vi.fn();
+  const gateway = createGateway((host, req, websocket) => {
+    if (host === 'broken.test') {
+      return Promise.reject(new Error('private launch details'));
+    }
+    return { port: target, internal: req.url === '/probe' && !websocket, release };
+  }, metrics);
+  const port = await listen(t, gateway);
+  const broken = await responseFrom(get(port, 'broken.test'));
+  assert.equal(broken.statusCode, 503);
+  assert.equal(await text(broken), 'Service Unavailable\n');
+  const internal = await responseFrom(
+    httpGet({ host: '127.0.0.1', port, path: '/probe', headers: { host: 'app.test' }, agent: false }),
+  );
+  assert.equal(await text(internal), 'ready');
+  assert.equal(metrics.snapshot('app.test').requests, 0);
+  assert.equal(release.mock.calls.length, 1);
+  assert.equal(await text(await responseFrom(get(port, 'app.test'))), 'ready');
+  assert.equal(metrics.snapshot('app.test').requests, 1);
+  assert.equal(release.mock.calls.length, 2);
+});
+
+test('an upload remains paused while the Worker wakes, then streams intact', { timeout: 5000 }, async (t) => {
+  const worker = createServer((req, res) => req.pipe(res));
+  const target = await listen(t, worker);
+  const waiting = Promise.withResolvers<IncomingMessage>();
+  const wake = Promise.withResolvers<void>();
+  const release = vi.fn();
+  const gateway = createGateway(async (_host, req) => {
+    waiting.resolve(req);
+    await wake.promise;
+    return { port: target, release };
+  });
+  const port = await listen(t, gateway);
+  const client = request({ host: '127.0.0.1', port, method: 'POST', agent: false });
+  const reply = responseFrom(client);
+  const body = 'a'.repeat(512 * 1024);
+  client.end(body);
+  const incoming = await waiting.promise;
+  await once(incoming, 'readable');
+  assert.notEqual(incoming.readableFlowing, true);
+  assert.ok(incoming.readableLength < body.length);
+  wake.resolve();
+  assert.equal(await text(await reply), body);
+  assert.equal(release.mock.calls.length, 1);
+});
+
+test(
+  'late leases for abandoned requests are released without contacting a Worker',
+  { timeout: 5000 },
+  async (t) => {
+    const worker = createServer();
+    const connected = vi.fn();
+    worker.on('connection', connected);
+    const target = await listen(t, worker);
+    for (const headers of ['Content-Length: 100', 'Connection: Upgrade\r\nUpgrade: websocket']) {
+      const pending = Promise.withResolvers<IncomingMessage>();
+      const release = Promise.withResolvers<void>();
+      const wake = Promise.withResolvers<void>();
+      const gateway = createGateway(async (_host, req) => {
+        pending.resolve(req);
+        await wake.promise;
+        return { port: target, release: release.resolve };
+      });
+      const port = await listen(t, gateway);
+      const client = connect(port, '127.0.0.1');
+      client.write('GET / HTTP/1.1\r\nHost: demo.test\r\n' + headers + '\r\n\r\n');
+      const incoming = await pending.promise;
+      const closed = new Promise<void>((resolve) => {
+        incoming.socket.once('close', () => resolve());
+      });
+      client.destroy();
+      await closed;
+      wake.resolve();
+      await release.promise;
+    }
+    assert.equal(connected.mock.calls.length, 0);
+  },
+);
+
+test('disconnect releases all outstanding pipelined requests', { timeout: 5000 }, async (t) => {
+  const both = Promise.withResolvers<void>();
+  const requests = new Set<string>();
+  const worker = createServer((req) => {
+    requests.add(req.url ?? '');
+    if (requests.size === 2) {
+      both.resolve();
+    }
+  });
+  const target = await listen(t, worker);
+  const released: Array<string> = [];
+  const gateway = createGateway((_host, req) => ({
+    port: target,
+    release() {
+      released.push(req.url ?? '');
+    },
+  }));
+  const port = await listen(t, gateway);
+  const client = connect(port, '127.0.0.1');
+  const closed = new Promise<void>((resolve) => {
+    gateway.once('connection', (socket) => socket.once('close', () => resolve()));
+  });
+  client.write('GET /a HTTP/1.1\r\nHost: demo.test\r\n\r\nGET /b HTTP/1.1\r\nHost: demo.test\r\n\r\n');
+  await both.promise;
+  client.destroy();
+  await closed;
+  assert.deepEqual(released.sort(), ['/a', '/b']);
 });

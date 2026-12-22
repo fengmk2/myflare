@@ -100,6 +100,28 @@ node dist/cli.js deploy /path/to/hello --host hello.localhost
 
 Myflare bundles JavaScript and TypeScript with esbuild. The gateway owns hostnames and drops deployment settings like `routes` and `account_id`. For a prebuilt JS entry point, `no_bundle: true` snapshots the modules under its directory, including WebAssembly, text and binary imports. Keep that directory dedicated to build output. A static site can use `assets.directory` without a JS entry point.
 
+## Run on demand
+
+The gateway stays online. By default, eligible apps start on the first HTTP request or WebSocket handshake after gateway startup. Deployments start immediately so Myflare can validate the release and roll back failures. After **10 minutes** without an active request or connection, the gateway stops the Worker and its Local Services together. Their routes remain registered. The next request waits for one shared startup, including any service health checks. A failed wake returns HTTP 503 and allows a retry after three seconds.
+
+Use `myflare list` to check state without waking apps. The dashboard shows the mode, why an app stays awake, its idle timeout, sleep and wake counts, and the last wake duration. Alias hostnames share one lifecycle. Open WebSockets, streams, uploads and downloads keep the app running until they finish or disconnect. An external uptime monitor counts as traffic. Dashboard refreshes, helper loopback traffic and internal service probes do not.
+
+Most apps need no configuration. Set `MYFLARE_IDLE_TIMEOUT` in the gateway environment to change the default in seconds. To override it for a single app, add `runtime` to the project's `myflare.json` next to any `services` declaration. Use whole seconds from 1 to 604800. For Void, keep the Worker overlay in the separate `myflare.jsonc` file.
+
+```json
+{
+  "runtime": { "mode": "auto", "idleTimeout": 300 }
+}
+```
+
+| Mode             | Behavior                                                                                                                                                                                                     |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `auto` (default) | Keep native configurations, Cron triggers, queue consumers and Workflows running. Also keep apps running when their JavaScript contains signs of Durable Object alarms or `waitUntil`. Other apps can sleep. |
+| `always`         | Start on gateway boot and stay online. Choose this for autonomous helpers or other work outside a request.                                                                                                   |
+| `ondemand`       | Explicitly allow sleep even when automatic checks would keep the app running. Scheduled work can be missed while asleep. Only incoming traffic and explicit operator actions wake an app.                    |
+
+The JavaScript scan checks the entrypoint and bundled JS modules. It can match comments or miss indirect calls. Choose `always` if background execution matters. Sleep preserves on-disk state such as D1, KV, R2 and SQLite-backed Durable Objects. In-memory variables, rate-limit counters and helper scratch files are lost. Use [a busy marker](docs/local-services.md#sleep-and-wake) for request-driven helpers that finish work after a client disconnects.
+
 ## Local Services
 
 Run a Python or Node.js helper alongside a Worker or Void app. Declare the script in `myflare.json`, keep it outside public assets and grant only the capabilities it needs on the host. The gateway checks approval, starts the service with the app and monitors its health. Local Services are disabled by default.
@@ -211,8 +233,9 @@ The dashboard binds to `127.0.0.1:8788` on demand. Use `--port` to choose anothe
 
 The dashboard refreshes every five seconds while visible. Filter by name, domain or status, then select an application to see its process ID, uptime, most recent request, rollback availability and last 50 log lines (up to 64 KiB). Logs can contain private application output. Local dashboard sessions are read-only. Restart, rollback and deletion remain private gateway commands.
 
+- **Sleeping** means traffic can wake the application. **Starting** and **Stopping** show transitions. **Stopped** can signal a startup failure. Older remote deployment clients see inactive applications as stopped. Send `Myflare-Status-Version: 2` to the remote `GET /api/apps` endpoint to request the full lifecycle states.
 - **Running** means the workerd process has started and is listening. It does not guarantee that public DNS, the tunnel or every route is healthy.
-- **Requests** count completed HTTP responses and successful WebSocket upgrades. The chart groups them by minute over the last 5, 15 or 30 minutes. Server errors count 5xx responses. Latency measures time to response headers, and WebSockets counts open connections.
+- **Requests** count completed HTTP responses and successful WebSocket upgrades. The chart groups them by minute over the last 5, 15 or 30 minutes. Server errors count 5xx responses. Latency measures time to response headers after the app is ready, and WebSockets counts open connections.
 - Traffic counters live in memory per application and include requests to its aliases. The `route` command preserves them. Restarting the gateway, deleting the app or redeploying it to a different host resets them.
 
 ### Sign in with Cloudflare Access

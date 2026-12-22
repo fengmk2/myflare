@@ -18,10 +18,10 @@ function verify(dir: string) {
     !isRecord(meta) ||
     meta.name !== 'myflare' ||
     typeof meta.version !== 'string' ||
-    !['0.7.0', '0.8.0', '0.8.1', '0.8.2', '0.9.0'].includes(meta.version) ||
+    !['0.7.0', '0.8.0', '0.8.1', '0.8.2', '0.9.0', '0.10.0'].includes(meta.version) ||
     !existsSync(join(dir, 'dist/project.js'))
   ) {
-    throw new Error('Expected a built Myflare 0.7.0, 0.8.0, 0.8.1, 0.8.2 or 0.9.0 client in ' + dir);
+    throw new Error('Expected a built Myflare 0.7.0, 0.8.0, 0.8.1, 0.8.2, 0.9.0 or 0.10.0 client in ' + dir);
   }
   return meta.version;
 }
@@ -68,6 +68,7 @@ interface ServiceSpec {
 }
 
 export interface ServiceBundler extends Bundler {
+  validateRuntime?(value: unknown): void;
   validateServices(
     services: unknown,
     assets?: unknown,
@@ -83,8 +84,8 @@ export async function client(services = false): Promise<Bundler> {
   }
   const version = verify(checkout);
   const upgrade =
-    'Local Services require Myflare 0.9.0. Update this skill and run setup or rebuild MYFLARE_CLIENT_DIR.';
-  if (services && version !== '0.9.0') {
+    'Local Services require Myflare 0.9.0 or newer. Update this skill and run setup or rebuild MYFLARE_CLIENT_DIR.';
+  if (services && version !== '0.9.0' && version !== '0.10.0') {
     throw new Error(upgrade);
   }
   const mod: unknown = await import(pathToFileURL(join(checkout, 'dist/project.js')).href);

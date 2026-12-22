@@ -31,7 +31,7 @@ This example assumes an existing app called `media` with a WebSocket relay and a
 }
 ```
 
-Myflare supplies the app's primary hostname and the gateway's HTTP port, usually `8787`. Connect to `127.0.0.1` with the app hostname in the HTTP `Host` header. The public admin origin is a separate destination used only for deployment and management.
+Myflare supplies the app's primary hostname and its Worker's current loopback port. Connect to `127.0.0.1` with the app hostname in the HTTP `Host` header. Always read `MYFLARE_PORT` or pass its placeholder at launch. The port can change on every wake. Replace any hard-coded gateway port in existing helpers. The public admin origin is a separate destination used only for deployment and management.
 
 ## Redeploy from another computer
 
@@ -46,7 +46,7 @@ unset MYFLARE_SSH MYFLARE_CLIENT_DIR
 node "$MF" setup
 ```
 
-Check that setup reports `myflare@0.9.0`. It builds the pinned client from source. An old skill may omit service files. No global npm install is needed.
+Check that setup reports `myflare@0.10.0`. It builds the pinned client from source. An old skill may omit service files. No global npm install is needed.
 
 Use your trusted admin HTTPS origin from a private `~/.config/myflare/admin` file or `MYFLARE_ADMIN` in your shell. Keep it out of the project. Sign in through the browser when needed and confirm the target and existing app.
 
@@ -124,7 +124,7 @@ Merge this example into the existing JSON object. Replace `media`, the exact pri
 }
 ```
 
-- Without an explicit grant, the service receives no app state or network access. `gateway` permits TCP connections to the local gateway port. The helper can select a virtual host on that port. `https` grants outbound TCP port 443 and DNS. It does not restrict destinations to a particular website.
+- Without an explicit grant, the service receives no app state or network access. `gateway` permits TCP connections to the assigned Worker loopback port. This lets the service connect during startup and keeps internal traffic out of public request metrics. `https` grants outbound TCP port 443 and DNS. It does not restrict destinations to a particular website.
 - `node` permits a Python helper to invoke the gateway's Node executable. `readState` grants read-only access to one directory under `$MYFLARE_HOME/<app>/state/`. Review every file in that directory before granting access. A helper with both state and network access can transmit the data it reads.
 - To bind these capabilities to one exact service version, set the optional `sha256` in the host policy to its `approvalSha256`. A mismatch blocks even an automatic owner deployment. Otherwise, the verified owner can update the approved implementation while retaining the configured capabilities.
 - The numeric entries show defaults. The gateway samples the process tree and scratch directory every four seconds. It stops a job if it exceeds 32 processes, the memory budget or the disk budget. CPU use must exceed its budget for three consecutive samples. These are soft limits. Short spikes can exceed them. Dependency installations and other app data are outside the scratch budget.
@@ -146,6 +146,16 @@ Set `REVIEWED_SERVICE_SHA256` to the `sha256` printed by `service-review` after 
 
 If an older standalone helper still runs under launchd or systemd, stop that one helper just before the first managed deployment. Keep the old configuration for recovery. Avoid running two helpers against one relay. Retire the old startup entry once the managed helper passes its checks.
 
+## Sleep and wake
+
+In [automatic mode](../README.md#run-on-demand), eligible Workers and their helpers sleep together. Myflare stops the helpers first. It starts the Worker first on wake, rechecks existing service approvals and host grants, starts the approved helpers and waits for configured health checks before forwarding traffic. A public request cannot approve code or install dependencies.
+
+- Keep a client request or WebSocket open through a download or stream. A helper's own relay connection and periodic health checks do not keep the app awake.
+- For work that outlives a client connection, create a file at `MYFLARE_BUSY_FILE` **before** the last client disconnects. Remove it after the last overlapping job finishes, including on error. Myflare checks the file at idle expiry and defers sleep while it exists. A stale file keeps the app awake. Use `"runtime": { "mode": "always" }` at the top level of `myflare.json` for autonomous services.
+- The gateway holds an app awake during a self-test and while a service is stopped, unhealthy, blocked or retrying. Explicitly stopping a helper prevents traffic from implicitly restarting it. Fix a failed helper or restart it from the dashboard.
+- A sleeping service has no PID. Reading logs or status leaves it asleep. **Wake**, the service restart command and an enabled self-test wake the entire app. The restart policy applies to crashes and does not undo deliberate sleep.
+- Scratch storage is temporary. The prepared runtime, approvals and persistent application state remain in place.
+
 ## Monitor and control a service
 
 Open the dashboard, select the app and look under **Local services** for status, PID, uptime, restarts and the service digest. **Logs** shows recent lifecycle events. Myflare discards raw service output to avoid exposing credentials. Local dashboard sessions are read-only. The authenticated owner can restart, stop or run an enabled self-test from the remote dashboard.
@@ -164,11 +174,11 @@ On the gateway, choose the command you need. Set the trusted Access origin for w
 
 Self-test starts a second copy with `--self-test` while the main helper stays online. It must exit successfully and print a line beginning with `PASS:` or exactly `PASS`. The dashboard records the result in service logs. For the media example this can download a real video, so choose an idle period and content you are authorized to download.
 
-Myflare checks approvals before stopping the previous release. A deployment starts the Worker and its services, checks readiness and restores the old release on activation failure. Rollback restores code and service declarations together while retaining persistent state and committed database migrations. Deleting the app stops services and removes their prepared versions. To remove a service, deploy locally with its declaration removed. Remove `myflare.json` when no services remain. An explicit stop lasts until the next service restart, app launch or gateway restart.
+Myflare checks approvals before stopping the previous release. A deployment starts the Worker and its services, checks readiness and restores the old release on activation failure. Rollback restores code and service declarations together while retaining persistent state and committed database migrations. Deleting the app stops services and removes their prepared versions. To remove a service, deploy locally with its declaration removed. Keep `runtime` settings if needed. Remove `myflare.json` if no settings remain. An explicit stop lasts until the next service restart, app launch or gateway restart.
 
 ## Manifest reference
 
-- Use a JSON object with a single `services` field in `myflare.json`, up to 64 KiB. Declare 1–8 services. Native `config.capnp` projects do not accept this manifest.
+- Use a JSON object in `myflare.json`, up to 64 KiB. The top-level fields are `services` and `runtime`. Declare 1–8 services when using `services`. Native `config.capnp` projects only accept `runtime`.
 - Each entry must be one regular UTF-8 file directly inside `services/`, at most 1 MiB. Symlinks are rejected. Use `runtime: "node"` with a self-contained `.js`, `.mjs` or `.cjs` file. There is no npm install step for a service. Use `runtime: "python"` with `.py` for managed Python 3.12.
 - Python dependencies must use exact pins in a PEP 723 script block, with one `# dependencies = ["package==version"]` line. Only binary wheels are installed at approval. Review transitive dependencies too. The service digest covers the script and embedded pins. It does not verify the bytes of independently resolved wheels.
 - `args` accepts up to 32 strings of 1,024 bytes each. Use `${MYFLARE_HOST}` and `${MYFLARE_PORT}` as separate arguments. Myflare spawns the runtime directly without a shell. Keep secrets out of files and arguments.

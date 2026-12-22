@@ -7,8 +7,8 @@ import { createRequire } from 'node:module';
 import { promisify } from 'node:util';
 import { maxBinaryBytes } from './limits.ts';
 import { collectMigrations } from './migrations.ts';
-import { collectServices, validateServices } from './service-manifest.ts';
-import type { ServiceSpec } from './service-manifest.ts';
+import { collectManifest, validateServices } from './service-manifest.ts';
+import type { RuntimeSettings, ServiceSpec } from './service-manifest.ts';
 import { collectAssets, readWorkerBuild } from './build-output.ts';
 import { parse, printParseErrorCode } from 'jsonc-parser';
 import type { ParseError } from 'jsonc-parser';
@@ -16,7 +16,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 
-export { collectServices, serviceDigest, validateServices } from './service-manifest.ts';
+export { collectServices, serviceDigest, validateRuntime, validateServices } from './service-manifest.ts';
 
 export const home = resolve(process.env.MYFLARE_HOME || join(homedir(), '.local', 'share', 'myflare'));
 export const control = join(home, 'control.sock');
@@ -28,6 +28,7 @@ export interface Bundle {
   modules?: Record<string, string>;
   migrations?: ReturnType<typeof collectMigrations>;
   assets?: Record<string, string>;
+  runtime?: RuntimeSettings;
   services?: Record<string, ServiceSpec>;
 }
 
@@ -156,7 +157,8 @@ export async function bundle(
   override?: string,
   useVoid = false,
 ): Promise<{ name: string; bundle: Bundle }> {
-  const services = collectServices(folder);
+  const manifest = collectManifest(folder);
+  const { services } = manifest;
   const file = ['wrangler.json', 'wrangler.jsonc']
     .map((name) => join(folder, name))
     .find((f) => existsSync(f));
@@ -171,7 +173,10 @@ export async function bundle(
       encoding: 'buffer',
       maxBuffer: maxBinaryBytes,
     });
-    return { name, bundle: { native: true, config: { name }, source: stdout.toString('base64') } };
+    return {
+      name,
+      bundle: { native: true, config: { name }, source: stdout.toString('base64'), ...manifest },
+    };
   }
   const fromBuild = useVoid || !file;
   if (fromBuild && !existsSync(join(folder, '.cloudflare/output/v1'))) {
@@ -200,7 +205,7 @@ export async function bundle(
     source: '',
     assets,
     migrations,
-    services,
+    ...manifest,
   };
   if (!entry) {
     return { name, bundle: release };

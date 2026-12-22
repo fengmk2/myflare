@@ -433,6 +433,7 @@ export function spawnService(service: Service, port: number, test = false) {
         PYTHONSAFEPATH: '1',
         PYTHONDONTWRITEBYTECODE: '1',
         PYTHONNOUSERSITE: '1',
+        MYFLARE_BUSY_FILE: join(scratch, '.myflare-busy'),
         MYFLARE_HOST: host,
         MYFLARE_PORT: String(port),
         ...(rules.state ? { MYFLARE_HOME: realpathSync(home) } : null),

@@ -5,6 +5,41 @@ import { join } from 'node:path';
 import { MiB } from './limits.ts';
 import { isRecord } from './values.ts';
 
+export interface RuntimeSettings {
+  mode?: 'auto' | 'always' | 'ondemand';
+  idleTimeout?: number;
+}
+
+interface Manifest {
+  runtime?: RuntimeSettings;
+  services?: Record<string, ServiceSpec>;
+}
+
+// Timeouts are whole seconds. Validate the same bounds for local projects,
+// offline packages, remote deployments and restored releases.
+export function validateRuntime(value: unknown): asserts value is RuntimeSettings | undefined {
+  if (value === undefined) {
+    return;
+  }
+  if (
+    !isRecord(value) ||
+    Object.keys(value).some((key) => key !== 'mode' && key !== 'idleTimeout') ||
+    (value.mode !== undefined &&
+      value.mode !== 'auto' &&
+      value.mode !== 'always' &&
+      value.mode !== 'ondemand')
+  ) {
+    throw new Error('Expected runtime settings with mode auto, always or ondemand and optional idleTimeout.');
+  }
+  const seconds = value.idleTimeout;
+  if (
+    seconds !== undefined &&
+    (typeof seconds !== 'number' || !Number.isSafeInteger(seconds) || seconds < 1 || seconds > 604_800)
+  ) {
+    throw new Error('Expected runtime.idleTimeout to be an integer from 1 to 604800 seconds.');
+  }
+}
+
 export interface ServiceSpec {
   runtime: 'node' | 'python';
   python?: '3.12';
@@ -139,11 +174,11 @@ export function validateServices(
   }
 }
 
-export function collectServices(folder: string): Record<string, ServiceSpec> | undefined {
+export function collectManifest(folder: string): Manifest {
   const file = join(folder, 'myflare.json');
   const stat = lstatSync(file, { throwIfNoEntry: false });
   if (!stat) {
-    return;
+    return {};
   }
   if (!stat.isFile() || stat.size > 64 * 1024) {
     throw new Error('Expected a regular myflare.json file up to 64 KiB.');
@@ -155,8 +190,17 @@ export function collectServices(folder: string): Record<string, ServiceSpec> | u
     // JSON.parse errors can contain excerpts of arguments from the manifest.
     throw new Error('Cannot read myflare.json. Expected valid JSON.');
   }
-  if (!isRecord(manifest) || Object.keys(manifest).some((key) => key !== 'services')) {
-    throw new Error('Expected only services in myflare.json.');
+  if (
+    !isRecord(manifest) ||
+    !Object.keys(manifest).length ||
+    Object.keys(manifest).some((key) => key !== 'services' && key !== 'runtime')
+  ) {
+    throw new Error('Expected services or runtime in myflare.json.');
+  }
+  const { runtime } = manifest;
+  validateRuntime(runtime);
+  if (manifest.services === undefined) {
+    return { runtime };
   }
   const root = realpathSync(folder);
   const services = new Map<string, ServiceSpec>();
@@ -173,7 +217,11 @@ export function collectServices(folder: string): Record<string, ServiceSpec> | u
     checkScript(bytes);
     services.set(name, { ...declaration, source: bytes.toString('base64') });
   }
-  return Object.fromEntries(services);
+  return { runtime, services: Object.fromEntries(services) };
+}
+
+export function collectServices(folder: string): Record<string, ServiceSpec> | undefined {
+  return collectManifest(folder).services;
 }
 
 // Fixed field order and explicit defaults make approvals stable when another

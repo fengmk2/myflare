@@ -154,7 +154,7 @@ test(
     await start(env);
     await denied({ action: 'delete', name: 'counter' });
     await denied({ action: 'route', name: 'counter', host: 'another.example.test' });
-    assert.match((await cli('list')).stdout, /counter\tnew\.example\.test\trunning/);
+    assert.match((await cli('list')).stdout, /counter\tnew\.example\.test\tsleeping/);
     await stop();
     await start(settings);
     await cli('delete', 'counter', ...access);

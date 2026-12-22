@@ -83,6 +83,7 @@ basicConstraints = critical, CA:TRUE
     };
     let deployed = false;
     let scenario = 'ok';
+    let lifecycle: { mode?: string; status?: string; idleTimeout?: number; canSleep?: boolean } = {};
     let capabilities: { localServicesEnabled?: boolean; serviceAutoApprove?: boolean } = {};
     const running = {
       name: 'relay',
@@ -121,6 +122,7 @@ basicConstraints = critical, CA:TRUE
       });
       res.setHeader('Content-Type', 'application/json');
       if (req.url === '/api/apps') {
+        assert.equal(header('myflare-status-version'), '2');
         if (scenario === 'expired') {
           return res.writeHead(403).end('never-print-this');
         }
@@ -129,7 +131,7 @@ basicConstraints = critical, CA:TRUE
             ...limits,
             ...capabilities,
             deployEnabled: scenario !== 'disabled',
-            apps: deployed ? [{ ...app, services }] : [],
+            apps: deployed ? [{ ...app, ...lifecycle, services }] : [],
           }),
         );
       }
@@ -373,9 +375,11 @@ esac
         assets: { directory: 'public' },
       }),
     );
-    await writeFile(join(folder, 'myflare.json'), JSON.stringify({ services: { relay: spec } }));
+    const runtime = { mode: 'ondemand', idleTimeout: 10 };
+    await writeFile(join(folder, 'myflare.json'), JSON.stringify({ runtime, services: { relay: spec } }));
     await writeFile(join(folder, spec.entry), script);
     const preview = await run('plan', folder);
+    assert.deepEqual(preview.runtime, runtime);
     assert.deepEqual(preview.services, [
       { name: 'relay', runtime: 'python', entry: spec.entry, scriptSha256, approvalSha256 },
     ]);
@@ -383,6 +387,12 @@ esac
     const serviceFile = join(root, 'private.myflare');
     await run('pack', folder, '--out', serviceFile);
     assert.deepEqual(await run('inspect', serviceFile), preview);
+    const invalid = join(root, 'invalid.myflare');
+    await writeFile(
+      invalid,
+      (await readFile(serviceFile, 'utf8')).replace('"idleTimeout":10', '"idleTimeout":0'),
+    );
+    await assert.rejects(run('inspect', invalid), /runtime.idleTimeout/);
 
     const deployService = () => run('deploy', folder, '--update');
     const beforeServices = post().length;
@@ -417,6 +427,17 @@ esac
     await assert.rejects(deployService(), /expected running version/);
     services = [{ ...running, sha256: approvalSha256, status: 'stopped' }];
     await assert.rejects(deployService(), /expected running version/);
+    lifecycle = { ...runtime, status: 'sleeping', canSleep: true };
+    services = [{ ...running, sha256: approvalSha256, status: 'sleeping' }];
+    const sleeping = await deployService();
+    assert.equal(sleeping.state, 'sleeping');
+    assert.equal(sleeping.mode, runtime.mode);
+    assert.equal(sleeping.idleTimeout, runtime.idleTimeout);
+    assert.equal(sleeping.canSleep, true);
+    services = [{ ...running, sha256: scriptSha256, status: 'sleeping' }];
+    await assert.rejects(deployService(), /expected running version/);
+    lifecycle = { mode: 'never-print-this' };
+    await assert.rejects(run('status'), /Unexpected gateway runtime settings/);
     assert.ok(calls.every((call) => call.path !== '/other' && call.token === 'fake.private.jwt'));
   },
 );

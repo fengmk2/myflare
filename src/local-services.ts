@@ -1,3 +1,5 @@
+import { lstatSync } from 'node:fs';
+import { join } from 'node:path';
 import { get } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import { serviceDigest } from './service-manifest.ts';
@@ -9,7 +11,15 @@ import { isRecord } from './values.ts';
 import { readBody } from './uploads.ts';
 
 type Job = ReturnType<typeof spawnService>;
-type Status = 'starting' | 'running' | 'stopped' | 'unhealthy' | 'retrying' | 'blocked' | 'failed';
+type Status =
+  | 'sleeping'
+  | 'starting'
+  | 'running'
+  | 'stopped'
+  | 'unhealthy'
+  | 'retrying'
+  | 'blocked'
+  | 'failed';
 type Check = NonNullable<ServiceSpec['healthCheck']>;
 type Run = ReturnType<typeof runProcess>;
 
@@ -78,7 +88,7 @@ function runProcess(job: Job, log: (message: string) => void, test: boolean) {
     }
     return { code, passed: code === 0 && /^PASS(?:$|:)/m.test(sample) };
   });
-  return { child, stop, finished, ready: job.ready };
+  return { child, stop, finished, ready: job.ready, busy: join(scratch, '.myflare-busy') };
 }
 
 class Instance {
@@ -250,9 +260,11 @@ export class LocalServices {
   enabled = process.env.MYFLARE_LOCAL_SERVICES === '1';
   autoApprove: boolean;
   private byApp = new Map<string, Map<string, Instance>>();
-  private port: number;
-  constructor(port: number, protectedGateway: boolean) {
-    this.port = port;
+  private dormant = new Map<
+    string,
+    { items: Array<ReturnType<Instance['snapshot']>>; events: Map<string, Array<string>> }
+  >();
+  constructor(protectedGateway: boolean) {
     this.autoApprove = this.enabled && protectedGateway && process.env.MYFLARE_SERVICE_AUTO_APPROVE === '1';
   }
   async prepare(
@@ -276,14 +288,21 @@ export class LocalServices {
     host: string,
     services: Record<string, ServiceSpec> | undefined,
     restoring: boolean,
+    workerPort: number,
   ) {
+    const previous = this.dormant.get(app);
+    this.dormant.delete(app);
     if (!services) {
       return;
     }
     const group = new Map<string, Instance>();
     this.byApp.set(app, group);
     for (const [name, spec] of Object.entries(services)) {
-      const service = new Instance({ app, host, name, spec }, this.port);
+      // The relay and probes use this app's loopback listener, even during
+      // startup. They never enter the public request queue or hold a lease.
+      const service = new Instance({ app, host, name, spec }, workerPort);
+      service.events = previous?.events.get(name) ?? [];
+      service.restarts = previous?.items.find((item) => item.name === name)?.restarts ?? 0;
       group.set(name, service);
       if (!this.enabled) {
         service.status = 'blocked';
@@ -301,7 +320,61 @@ export class LocalServices {
       }
     }
   }
+  // Keep only public metadata while asleep, never a copy of an approved script.
+  registerDormant(
+    app: string,
+    services: Record<string, ServiceSpec> | undefined,
+    status: 'sleeping' | 'failed' = 'sleeping',
+  ) {
+    const items = Object.entries(services ?? {}).map(([name, spec]) => ({
+      name,
+      runtime: spec.runtime,
+      status,
+      pid: null,
+      startedAt: null,
+      restarts: 0,
+      sha256: serviceDigest(app, name, spec),
+      selfTest: spec.selfTest === true,
+    }));
+    this.dormant.set(app, { items, events: new Map() });
+  }
+  hold(app: string) {
+    for (const item of this.byApp.get(app)?.values() ?? []) {
+      if (item.test) {
+        return 'Local service self-test';
+      }
+      if (item.status !== 'running') {
+        // Never turn a manual service stop into an implicit restart on traffic.
+        return 'Local service ' + item.service.name + ' is ' + item.status;
+      }
+      if (item.run) {
+        try {
+          if (lstatSync(item.run.busy, { throwIfNoEntry: false })) {
+            return 'Local service ' + item.service.name + ' is busy';
+          }
+        } catch {
+          return 'Cannot check local service activity';
+        }
+      }
+    }
+    return undefined;
+  }
+  async sleep(app: string) {
+    const items = this.snapshot(app);
+    const events = new Map<string, Array<string>>();
+    for (const [name, service] of this.byApp.get(app) ?? []) {
+      events.set(name, service.events);
+    }
+    await this.halt(app);
+    for (const item of items) {
+      item.status = 'sleeping';
+      item.pid = null;
+      item.startedAt = null;
+    }
+    this.dormant.set(app, { items, events });
+  }
   async halt(app: string) {
+    this.dormant.delete(app);
     const group = this.byApp.get(app);
     this.byApp.delete(app);
     if (group) {
@@ -309,11 +382,32 @@ export class LocalServices {
     }
   }
   snapshot(app: string) {
-    return [...(this.byApp.get(app)?.values() ?? [])].map((item) => item.snapshot());
+    return (
+      this.dormant.get(app)?.items ??
+      [...(this.byApp.get(app)?.values() ?? [])].map((item) => item.snapshot())
+    );
   }
-  async control(app: string, name: string, action: string, completion?: { test?: Promise<boolean> }) {
+  async control(
+    app: string,
+    name: string,
+    action: string,
+    completion?: { test?: Promise<boolean> },
+    onSettled?: () => void,
+  ) {
     const item = this.byApp.get(app)?.get(name);
     if (!item) {
+      const saved = this.dormant.get(app);
+      const status = saved?.items.find((service) => service.name === name)?.status;
+      if (saved && status) {
+        const message =
+          status === 'sleeping'
+            ? 'Service is sleeping. It wakes with the application.'
+            : 'Application startup failed.';
+        if (action === 'logs') {
+          return [...(saved.events.get(name) ?? []), message].join('\n');
+        }
+        throw new Error(message);
+      }
       throw new Error('Unknown local service.');
     }
     if (action === 'logs') {
@@ -323,7 +417,7 @@ export class LocalServices {
       throw new Error('Local services are disabled.');
     }
     if (action === 'self-test') {
-      const test = item.selfTest();
+      const test = item.selfTest().finally(onSettled);
       if (completion) {
         completion.test = test;
       }

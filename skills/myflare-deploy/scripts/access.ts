@@ -112,6 +112,7 @@ export function accessClient(target: string, login = false) {
       headers: {
         'CF-Access-Token': token,
         Accept: 'application/json',
+        ...(!data && { 'Myflare-Status-Version': '2' }),
         ...(data && {
           'Content-Type': chunk ? 'application/octet-stream' : 'application/json',
           'X-Myflare-Deploy': update ? 'update' : 'create',

@@ -142,6 +142,14 @@
         background: #119765;
         box-shadow: 0 0 0 3px #23a97916;
       }
+      .status.sleeping:before {
+        background: #597acc;
+      }
+      .status.starting:before,
+      .status.stopping:before,
+      .status.waiting:before {
+        background: #da921b;
+      }
       .status.stopped:before {
         background: #e05b42;
       }
@@ -203,7 +211,7 @@
       }
       .metrics {
         display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
+        grid-template-columns: repeat(5, minmax(0, 1fr));
         gap: 16px;
         margin: 24px 0 20px;
       }
@@ -245,7 +253,11 @@
         background: #e4f7ef;
         color: #078557;
       }
-      .metric:nth-child(3) .measure {
+      .metric:nth-child(2) .measure {
+        background: #ecf2ff;
+        color: #4566b6;
+      }
+      .metric:nth-child(4) .measure {
         background: #fef0ee;
         color: #d55241;
       }
@@ -416,7 +428,20 @@
       th:first-child,
       td:first-child {
         padding-left: 23px;
-        width: 28%;
+        width: 24%;
+      }
+      .runtime {
+        width: 20%;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        font-weight: 550;
+      }
+      .reason {
+        display: block;
+        font-weight: 400;
+        font-size: 12px;
+        color: #616c7d;
+        margin-top: 2px;
       }
       th:last-child,
       td:last-child {
@@ -484,6 +509,15 @@
       td .status.running {
         color: #097552;
         background: #eaf8f1;
+      }
+      td .status.sleeping {
+        color: #3657a5;
+        background: #ecf2ff;
+      }
+      td .status.starting,
+      td .status.stopping {
+        color: #92530d;
+        background: #fff4e0;
       }
       td .status:before {
         box-shadow: none !important;
@@ -560,6 +594,10 @@
       #close {
         padding: 8px;
       }
+      #reason {
+        margin-top: 5px;
+        overflow-wrap: anywhere;
+      }
       #services {
         margin-bottom: 24px;
       }
@@ -579,9 +617,6 @@
       .service .controls {
         flex-wrap: wrap;
         gap: 7px;
-      }
-      .service .status.waiting:before {
-        background: #da921b;
       }
       .service p {
         margin-top: 6px;
@@ -777,7 +812,7 @@
       #publish:disabled {
         cursor: not-allowed;
       }
-      @media (max-width: 920px) {
+      @media (max-width: 1040px) {
         .metrics {
           gap: 10px;
         }
@@ -798,13 +833,19 @@
           display: none;
         }
       }
-      @media (max-width: 780px) {
+      @media (max-width: 880px) {
         main {
           padding-top: 24px;
         }
         .metrics {
-          grid-template-columns: 1fr 1fr;
+          grid-template-columns: repeat(6, minmax(0, 1fr));
           margin-top: 16px;
+        }
+        .metric {
+          grid-column: span 2;
+        }
+        .metric:nth-child(-n + 2) {
+          grid-column: span 3;
         }
         h1 {
           font-size: 27px;
@@ -858,6 +899,16 @@
         td:nth-child(2) {
           justify-self: end;
         }
+        td.runtime {
+          grid-column: 1/-1;
+          width: auto;
+          display: flex;
+          align-items: baseline;
+          gap: 10px;
+        }
+        td.runtime span:first-child {
+          flex: none;
+        }
         td[data-label]::before {
           content: attr(data-label);
           font-size: 11px;
@@ -865,8 +916,8 @@
           display: block;
           margin-bottom: 3px;
         }
-        td:nth-child(7),
-        td:nth-child(8) {
+        td:nth-child(8),
+        td:nth-child(9) {
           display: none;
         }
         .tile {
@@ -877,6 +928,9 @@
         }
       }
       @media (max-width: 540px) {
+        .metric:nth-child(n + 3) .measure {
+          display: none;
+        }
         .title {
           flex-wrap: wrap;
           gap: 15px;
@@ -953,6 +1007,14 @@
           height: auto;
         }
       }
+      @media (max-width: 390px) {
+        .metric:nth-child(n + 3) {
+          padding-inline: 8px;
+        }
+        .metric p {
+          font-size: 11px;
+        }
+      }
     </style>
   </head>
   <body>
@@ -961,6 +1023,9 @@
         <path d="m12 2 9 5v10l-9 5-9-5V7zm0 20V12L3 7m9 5 9-5M7.5 4.5l9 5" />
       </symbol>
       <symbol id="pulse" viewBox="0 0 24 24"><path d="M2 12h5L10 3l4 18 3-9h5" /></symbol>
+      <symbol id="moon" viewBox="0 0 24 24">
+        <path d="M20.8 14.1A9 9 0 0 1 9.9 3.2a9 9 0 1 0 10.9 10.9Z" />
+      </symbol>
       <symbol id="warning-icon" viewBox="0 0 24 24">
         <path
           d="M10.4 4a1.9 1.9 0 0 1 3.2 0l8.2 14.1a1.9 1.9 0 0 1-1.6 2.9H3.8a1.9 1.9 0 0 1-1.6-2.9zM12 9v4m0 4h.01"
@@ -1024,6 +1089,12 @@
             ><strong><span id="running"></span> <small id="deployed"></small></strong>
           </div>
           <div class="panel metric">
+            <p>Sleeping apps</p>
+            <span class="measure"
+              ><svg><use href="#moon" /></svg></span
+            ><strong id="sleeping"></strong>
+          </div>
+          <div class="panel metric">
             <p>Requests</p>
             <span class="measure"
               ><svg><use href="#pulse" /></svg></span
@@ -1070,6 +1141,9 @@
               <select id="status" aria-label="Filter by status">
                 <option value="">All statuses</option>
                 <option value="running">Running</option>
+                <option value="sleeping">Sleeping</option>
+                <option value="starting">Starting</option>
+                <option value="stopping">Stopping</option>
                 <option value="stopped">Stopped</option>
               </select>
             </div>
@@ -1079,6 +1153,7 @@
               <tr>
                 <th>Application</th>
                 <th>Status</th>
+                <th>Runtime</th>
                 <th>Uptime</th>
                 <th>Requests</th>
                 <th>5xx</th>
@@ -1108,7 +1183,11 @@
         <a id="external" rel="noopener noreferrer" target="_blank"
           ><span></span><svg><use href="#out" /></svg
         ></a>
-        <div id="state" class="status"></div>
+        <div class="spread">
+          <div id="state" class="status"></div>
+          <span id="mode" class="muted"></span>
+        </div>
+        <p id="reason"></p>
         <dl></dl>
         <section id="services" aria-labelledby="services-title" hidden>
           <div class="spread">

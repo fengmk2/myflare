@@ -15,7 +15,15 @@ interface App extends ReturnType<GatewayMetrics['snapshot']> {
   name: string;
   host: string;
   url: string;
-  status: 'running' | 'stopped';
+  status: 'running' | 'sleeping' | 'starting' | 'stopping' | 'stopped';
+  mode: 'auto' | 'always' | 'ondemand';
+  reason: string;
+  canSleep: boolean;
+  idleTimeout: number;
+  idleSince: number | null;
+  sleepCount: number;
+  wakeCount: number;
+  lastWakeMs: number | null;
   rollback: boolean;
   pid: number | null;
   startedAt: number | null;
@@ -73,7 +81,19 @@ function isApp(value: unknown): value is App {
     typeof value.name === 'string' &&
     typeof value.host === 'string' &&
     typeof value.url === 'string' &&
-    (value.status === 'running' || value.status === 'stopped') &&
+    (value.status === 'running' ||
+      value.status === 'sleeping' ||
+      value.status === 'starting' ||
+      value.status === 'stopping' ||
+      value.status === 'stopped') &&
+    (value.mode === 'auto' || value.mode === 'always' || value.mode === 'ondemand') &&
+    typeof value.reason === 'string' &&
+    typeof value.canSleep === 'boolean' &&
+    typeof value.idleTimeout === 'number' &&
+    (value.idleSince === null || typeof value.idleSince === 'number') &&
+    typeof value.sleepCount === 'number' &&
+    typeof value.wakeCount === 'number' &&
+    (value.lastWakeMs === null || typeof value.lastWakeMs === 'number') &&
     typeof value.rollback === 'boolean' &&
     (value.pid === null || typeof value.pid === 'number') &&
     (value.startedAt === null || typeof value.startedAt === 'number') &&
@@ -138,7 +158,10 @@ const clock = (ms: number) =>
   new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
 const latency = (app: App) => (app.avgMs === null ? '—' : app.avgMs.toFixed(1) + ' ms');
-const appStatus = (app: App) => (app.status === 'running' ? 'Running' : 'Stopped');
+const statusLabel = (status: string) => status.charAt(0).toUpperCase() + status.slice(1);
+const modeLabels = { auto: 'Auto', always: 'Always on', ondemand: 'On demand' };
+const runtimeLabel = (app: App) =>
+  app.mode === 'auto' && !app.canSleep ? 'Auto · Always on' : modeLabels[app.mode];
 const drawer = $<HTMLDialogElement>('#details');
 const upload = $<HTMLDialogElement>('#upload');
 const pack = $<HTMLInputElement>('#package');
@@ -146,21 +169,20 @@ const publish = $<HTMLButtonElement>('#publish');
 const confirmUpdate = $<HTMLInputElement>('#confirm');
 let release: Release | undefined;
 let uploading = false;
-function duration(start: number | null) {
-  if (!data || !start) {
-    return '—';
-  }
-  const sec = Math.max(0, Math.floor((data.now - start) / 1000));
+function elapsed(sec: number) {
   if (sec < 60) {
     return sec + 's';
   }
   if (sec < 3600) {
-    return Math.floor(sec / 60) + 'm ' + (sec % 60) + 's';
+    return Math.floor(sec / 60) + 'm' + (sec % 60 ? ' ' + (sec % 60) + 's' : '');
   }
   if (sec < 86_400) {
     return Math.floor(sec / 3600) + 'h ' + (Math.floor(sec / 60) % 60) + 'm';
   }
   return Math.floor(sec / 86_400) + 'd ' + (Math.floor(sec / 3600) % 24) + 'h';
+}
+function duration(start: number | null) {
+  return data && start !== null ? elapsed(Math.max(0, Math.floor((data.now - start) / 1000))) : '—';
 }
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, cls?: string) {
   const el = document.createElement(tag);
@@ -210,7 +232,10 @@ function signIn() {
 }
 async function api<T>(path: string, validate: (value: unknown) => value is T): Promise<T> {
   const res = await fetch(path, {
-    headers: local ? { Authorization: 'Bearer ' + token } : {},
+    headers: {
+      ...(local && { Authorization: 'Bearer ' + token }),
+      ...(path === '/api/apps' && { 'Myflare-Status-Version': '2' }),
+    },
     redirect: 'manual',
     cache: 'no-store',
     signal: AbortSignal.timeout(8000),
@@ -305,7 +330,10 @@ function table() {
     const first = element('div', undefined, 'app');
     first.append(tile, info);
     row.insertCell().append(first);
-    row.insertCell().append(element('span', appStatus(app), 'status ' + app.status));
+    row.insertCell().append(element('span', statusLabel(app.status), 'status ' + app.status));
+    const runtime = row.insertCell();
+    runtime.className = 'runtime';
+    runtime.append(element('span', runtimeLabel(app)), element('span', app.reason, 'reason'));
     const values = [
       duration(app.startedAt),
       count(app.requests),
@@ -375,6 +403,7 @@ function serviceCard(app: string, name: string) {
 
   let reading = false;
   let busy = false;
+  let sleeping = false;
   async function readEvents() {
     if (reading || output.hidden) {
       return;
@@ -401,10 +430,11 @@ function serviceCard(app: string, name: string) {
     if (busy || local || !data?.deployEnabled || !data.localServicesEnabled) {
       return;
     }
-    if (
-      action !== 'self-test' &&
-      !window.confirm((action === 'stop' ? 'Stop ' : 'Restart ') + name + ' for ' + app + '?')
-    ) {
+    const prompt =
+      sleeping && action === 'restart'
+        ? 'Wake ' + app + ' and its local services?'
+        : (action === 'stop' ? 'Stop ' : 'Restart ') + name + ' for ' + app + '?';
+    if (action !== 'self-test' && !window.confirm(prompt)) {
       return;
     }
     busy = test.disabled = restart.disabled = stop.disabled = true;
@@ -448,9 +478,10 @@ function serviceCard(app: string, name: string) {
   function update(service: Service) {
     const { runtime, status, startedAt, restarts, pid } = service;
     const running = status === 'running';
+    sleeping = status === 'sleeping';
     const failed = ['stopped', 'unhealthy', 'failed'].includes(status);
-    state.className = 'status ' + (running ? 'running' : failed ? 'stopped' : 'waiting');
-    state.textContent = status.charAt(0).toUpperCase() + status.slice(1);
+    state.className = 'status ' + (running || sleeping ? status : failed ? 'stopped' : 'waiting');
+    state.textContent = statusLabel(status);
     meta.textContent = [
       runtime === 'node' ? 'Node.js' : 'Python',
       pid && 'PID ' + pid,
@@ -464,9 +495,11 @@ function serviceCard(app: string, name: string) {
     const writable = !local && data?.deployEnabled && data.localServicesEnabled && status !== 'blocked';
     restart.hidden = stop.hidden = !writable;
     test.hidden = !writable || !service.selfTest;
+    restart.textContent = sleeping ? 'Wake' : 'Restart';
     restart.disabled = busy;
     stop.disabled = busy || (!pid && status !== 'retrying');
-    test.disabled = busy || !running;
+    test.disabled = busy || !(running || sleeping);
+    test.title = sleeping ? 'Wakes the app and its services before testing' : '';
     void readEvents();
   }
   return { card, update };
@@ -477,8 +510,10 @@ const serviceCards = new Map<string, ReturnType<typeof serviceCard>>();
 function renderServices(app: App) {
   const services = app.services ?? [];
   $('#services').hidden = services.length === 0;
+  const sleeping = services.filter((s) => s.status === 'sleeping').length;
+  const running = services.filter((s) => s.status === 'running').length;
   $('#service-count').textContent =
-    services.filter((s) => s.status === 'running').length + ' / ' + services.length + ' running';
+    running + ' / ' + services.length + ' running' + (sleeping ? ' · ' + sleeping + ' sleeping' : '');
   for (const [name, view] of serviceCards) {
     if (!services.some((s) => s.name === name)) {
       view.card.remove();
@@ -504,11 +539,17 @@ async function details() {
   $('#app-name').textContent = app.name;
   $<HTMLAnchorElement>('#external').href = app.url;
   $('#external span').textContent = app.host;
-  $('#state').textContent = appStatus(app);
+  $('#state').textContent = statusLabel(app.status);
   $('#state').className = 'status ' + app.status;
+  $('#mode').textContent = runtimeLabel(app);
+  $('#reason').textContent = app.reason;
   const fields = [
     ['Process ID', app.pid ? String(app.pid) : '—'],
     ['Uptime', duration(app.startedAt)],
+    ['Idle time', duration(app.idleSince)],
+    ['Idle timeout', app.canSleep ? elapsed(app.idleTimeout) : 'Disabled'],
+    ['Sleeps / wakes', count(app.sleepCount) + ' / ' + count(app.wakeCount)],
+    ['Last wake duration', app.lastWakeMs === null ? '—' : count(app.lastWakeMs) + ' ms'],
     ['Requests', count(app.requests)],
     ['Server errors (5xx)', count(app.errors)],
     ['Avg. time to headers', latency(app)],
@@ -558,6 +599,7 @@ async function refresh() {
     connection('Gateway online', 'running');
     $('#uptime').textContent = 'Gateway port ' + data.port + '  ·  Up for ' + duration(data.startedAt);
     $('#running').textContent = String(data.apps.filter((a) => a.status === 'running').length);
+    $('#sleeping').textContent = String(data.apps.filter((a) => a.status === 'sleeping').length);
     $('#deployed').textContent = '/ ' + data.apps.length;
     for (const key of ['requests', 'errors', 'sockets'] as const) {
       $('#' + key).textContent = count(data.apps.reduce((n, app) => n + app[key], 0));

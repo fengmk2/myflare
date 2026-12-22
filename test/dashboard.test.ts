@@ -24,8 +24,8 @@ async function fixture(
   const reads: Array<string> = [];
   const { server, url } = await startDashboard(
     0,
-    () => {
-      reads.push('apps');
+    (legacy) => {
+      reads.push(legacy ? 'legacy-apps' : 'apps');
       return { apps };
     },
     (name) => {
@@ -201,6 +201,21 @@ const access = {
 const signed = { host: access.host, 'cf-access-jwt-assertion': 'signed' };
 const upload = { ...signed, 'content-type': 'application/json', 'x-myflare-deploy': 'create' };
 const limits = { maxDeploymentBytes: 64, chunkBytes: 16 };
+
+test('dashboard requests lifecycle states while legacy remote clients keep the old inventory', async (t) => {
+  const { call, reads, authorization } = await fixture(t, access);
+  const page = await call('/', signed);
+  assert.match(page.body, /Myflare-Status-Version/);
+  for (const status of ['running', 'sleeping', 'starting', 'stopping', 'stopped']) {
+    assert.ok(page.body.includes('<option value="' + status + '">'));
+  }
+  const version = { 'myflare-status-version': '2' };
+  assert.equal((await call('/api/apps', { host: access.host, ...version })).status, 403);
+  assert.equal((await call('/api/apps', signed)).status, 200);
+  assert.equal((await call('/api/apps', { ...signed, ...version })).status, 200);
+  assert.equal((await call('/api/apps', { authorization })).status, 200);
+  assert.deepEqual(reads, ['legacy-apps', 'apps', 'apps']);
+});
 
 const servicePath = '/api/apps/demo_1/services/media-helper';
 const controlHeaders = {

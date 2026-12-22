@@ -172,7 +172,7 @@ async function main() {
       const name = appName(values.name);
       const services = collectServices(resolve(target ?? '.'));
       if (!services) {
-        throw new Error('Missing myflare.json');
+        throw new Error('No local services declared in myflare.json.');
       }
       if (action === 'service-review') {
         return console.log(
@@ -222,7 +222,7 @@ async function main() {
         { access: values.access },
       );
     case 'list':
-      return send({ action });
+      return send({ action, statusVersion: 2 });
     case 'services':
     case 'stop':
     case 'self-test':

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -161,6 +161,8 @@ test(
     await check('second');
     await stop();
     await start('new-default.test');
+    assert.match((await cli('list')).stdout, /site\tnew\.example\.test\tsleeping/);
+    assert.equal(await call('/', 'GET', host), 'second ' + host);
     await check('second');
     await cli('rollback', 'site');
     await check('first');
@@ -204,7 +206,14 @@ interface DashboardSnapshot {
     status: string;
     requests: number;
     minutes: Array<number>;
-    pid: number;
+    pid: number | null;
+    mode: string;
+    reason: string;
+    idleTimeout: number;
+    sleepCount: number;
+    wakeCount: number;
+    lastWakeMs: number | null;
+    services: Array<{ status: string; pid: number | null }>;
   }>;
   port: number;
 }
@@ -845,9 +854,164 @@ else setInterval(()=>{},1000);`;
     assert.equal((await state()).status, 'running');
     await stop();
     await start();
-    assert.equal((await state()).status, 'running');
+    assert.equal((await state()).status, 'sleeping');
+    assert.equal((await state()).pid, null);
+    assert.equal((await state()).sha256, original);
     await call('/health');
+    assert.equal((await state()).status, 'running');
     await cli('delete', 'demo');
     await assert.rejects(deploy(), /approval required/);
+  },
+);
+
+test(
+  'auto sleeps a Worker, shares one wake across aliases and keeps upgraded sockets alive',
+  { timeout: 40_000 },
+  async (t) => {
+    const { cli, port, call } = await fixture(t, undefined, { MYFLARE_IDLE_TIMEOUT: '1' });
+    const host = '127.0.0.1';
+    const alias = 'counter.test';
+    const { stdout } = await cli('dashboard', '--no-open', '--port', String(await freePort()));
+    const { origin, hash } = new URL(stdout.trim());
+    const state = async () => (await dashboardSnapshot(origin, hash)).apps[0];
+    await cli('deploy', 'examples/counter', '--host', host);
+    await cli('route', 'counter', '--host', alias, '--keep-old-host');
+    await call('/api/count', 'POST', host);
+    const running = await state();
+    assert.equal(running.status, 'running');
+    assert.equal(running.mode, 'auto');
+    assert.equal(running.idleTimeout, 1);
+    await delay(1350);
+    const asleep = await state();
+    assert.equal(asleep.status, 'sleeping');
+    assert.equal(asleep.pid, null);
+    assert.equal(asleep.sleepCount, 1);
+    const originalPid = running.pid;
+    assert.ok(originalPid);
+    assert.throws(() => process.kill(originalPid, 0), /ESRCH/);
+    await call('/', 'GET', 'unknown.test', 404);
+    assert.equal((await state()).wakeCount, 0);
+    await Promise.all(Array.from({ length: 12 }, (_, i) => call('/api/count', 'POST', i % 2 ? alias : host)));
+    assert.deepEqual(JSON.parse(await call('/api/count', 'GET', alias)), { count: 13 });
+    const awake = await state();
+    assert.equal(awake.wakeCount, 1);
+    assert.notEqual(awake.pid, running.pid);
+    assert.ok(typeof awake.lastWakeMs === 'number');
+    await delay(1350);
+    assert.equal((await state()).status, 'sleeping');
+    const ws = new WebSocket('ws://127.0.0.1:' + port + '/api/live');
+    try {
+      assert.deepEqual(await readCount(ws), { count: 13 });
+      await delay(1350);
+      const open = await state();
+      assert.equal(open.status, 'running');
+      assert.equal(open.wakeCount, 2);
+      assert.match(open.reason, /WebSocket/);
+    } finally {
+      ws.close();
+    }
+    await delay(1500);
+    assert.equal((await state()).status, 'sleeping');
+    await cli('delete', 'counter');
+    await call('/', 'GET', alias, 404);
+  },
+);
+
+test(
+  'local service sleeps with its Worker, skips probes and holds while busy or self-testing',
+  { timeout: 45_000, skip: process.platform !== 'darwin' },
+  async (t) => {
+    const { cli, port, call, root, host } = await fixture(t, undefined, { MYFLARE_LOCAL_SERVICES: '1' });
+    await mkdir(join(root, 'services'));
+    await writeFile(
+      join(root, 'wrangler.json'),
+      JSON.stringify({
+        name: 'media',
+        main: 'index.js',
+        compatibility_date: '2026-01-01',
+      }),
+    );
+    await writeFile(join(root, 'index.js'), 'export default {fetch(){return Response.json({ok:true})}}');
+    await writeFile(
+      join(root, 'myflare.json'),
+      JSON.stringify({
+        runtime: { idleTimeout: 1 },
+        services: {
+          relay: {
+            runtime: 'node',
+            entry: 'services/relay.mjs',
+            selfTest: true,
+            healthCheck: { path: '/health', expect: { ok: true } },
+          },
+        },
+      }),
+    );
+    await writeFile(
+      join(root, 'services/relay.mjs'),
+      `
+      import {writeFileSync,unlinkSync} from 'node:fs';
+      if (Number(process.env.MYFLARE_PORT) === ${port}) process.exit(1);
+      if (process.argv.includes('--self-test')) {
+        setTimeout(() => console.log('PASS'), 1600);
+      } else {
+        writeFileSync(process.env.MYFLARE_BUSY_FILE, 'busy');
+        setTimeout(() => unlinkSync(process.env.MYFLARE_BUSY_FILE), 2100);
+        setInterval(() => {}, 1000);
+      }
+    `,
+    );
+    const result: unknown = JSON.parse((await cli('service-review', root, '--name', 'media')).stdout);
+    assert.ok(Array.isArray(result) && isRecord(result[0]));
+    const digest: unknown = result[0].sha256;
+    assert.ok(typeof digest === 'string');
+    await cli('approve', root, '--name', 'media', '--host', host, '--service', 'relay', '--sha256', digest);
+    const { stdout } = await cli('dashboard', '--no-open', '--port', String(await freePort()));
+    const { origin, hash } = new URL(stdout.trim());
+    const state = async () => (await dashboardSnapshot(origin, hash)).apps[0];
+    await cli('deploy', root, '--host', host);
+    await delay(1150);
+    const held = await state();
+    assert.match(held.reason, /busy/);
+    assert.equal(held.requests, 0);
+    const first = held.services[0].pid;
+    assert.ok(first);
+    async function waitSleeping() {
+      for (let i = 0; i < 70; i++) {
+        const snapshot = await state();
+        if (snapshot.status === 'sleeping') {
+          return snapshot;
+        }
+        await delay(100);
+      }
+      assert.fail('Service did not sleep');
+    }
+    const sleeping = await waitSleeping();
+    assert.equal(sleeping.status, 'sleeping');
+    assert.equal(sleeping.services[0].status, 'sleeping');
+    assert.equal(sleeping.services[0].pid, null);
+    assert.throws(() => process.kill(first, 0), /ESRCH/);
+    await Promise.all([call('/health'), call('/health')]);
+    const awake = await state();
+    assert.equal(awake.wakeCount, 1);
+    assert.equal(awake.requests, 2);
+    assert.notEqual(awake.services[0].pid, first);
+    assert.equal(awake.services[0].status, 'running');
+    await waitSleeping();
+    // Request traffic can only wake an existing approved version. It cannot
+    // grant approval, even if a marker disappeared after the original deploy.
+    const dir = join(root, 'home/.services/media');
+    const marker = join(dir, (await readdir(dir))[0], 'approved');
+    await rename(marker, marker + '.away');
+    await call('/health', 'GET', host, 503);
+    assert.equal((await state()).services[0].status, 'failed');
+    await assert.rejects(stat(marker), /ENOENT/);
+    await rename(marker + '.away', marker);
+    await delay(3100);
+    assert.match((await cli('self-test', 'media', '--service', 'relay')).stdout, /PASS/);
+    assert.equal((await state()).wakeCount, 2);
+    await cli('stop', 'media', '--service', 'relay');
+    await delay(1300);
+    await call('/health');
+    assert.equal((await state()).services[0].status, 'stopped');
   },
 );

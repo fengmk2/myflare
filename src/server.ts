@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { SQLOutputValue } from 'node:sqlite';
 import type { FetchImplementation } from 'jose';
+import { defaultIdleTimeout, Lifecycle, runtimePolicy } from './lifecycle.ts';
 import { createGateway } from './gateway.ts';
 import { startDashboard } from './dashboard.ts';
 import { accessConfig } from './access.ts';
@@ -33,6 +34,7 @@ interface App {
 
 export interface Command {
   action: string;
+  statusVersion?: number;
   port?: number;
   name?: string;
   host?: string;
@@ -109,7 +111,10 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
     db.exec("INSERT OR IGNORE INTO gateway_policy VALUES ('access_required')");
   }
   const protectedWrites = !!db.prepare("SELECT 1 FROM gateway_policy WHERE name = 'access_required'").get();
-  const services = new LocalServices(port, Boolean(access?.deployEmail && protectedWrites));
+  const services = new LocalServices(Boolean(access?.deployEmail && protectedWrites));
+  const idleTimeout = defaultIdleTimeout(process.env.MYFLARE_IDLE_TIMEOUT);
+  const lifecycles = new Map<string, Lifecycle>();
+  const wakes = new Map<string, Promise<void>>();
   const lookup = db.prepare('SELECT * FROM apps WHERE name = ?');
   const current = db.prepare('SELECT name, host, current FROM apps WHERE name = ?');
   const all = db.prepare('SELECT name, host, current FROM apps ORDER BY name');
@@ -186,18 +191,34 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
     routes.set(host, name);
   }
 
-  function snapshot() {
+  function appStatus(name: string, legacy: boolean) {
+    const status = lifecycles.get(name)?.status ?? 'stopped';
+    return legacy && status !== 'running' ? 'stopped' : status;
+  }
+
+  function snapshot(legacy: boolean) {
     const apps = inventory.all().map((row) => {
       const host = String(row.host);
       const name = String(row.name);
       const runtime = active.get(name);
+      const state = lifecycles.get(name);
       return {
         name,
         host,
         url: appUrl(host),
         rollback: Boolean(row.rollback),
         services: services.snapshot(name),
-        status: runtime ? 'running' : 'stopped',
+        ...(state?.snapshot(services.hold(name)) ?? {
+          mode: 'auto',
+          idleTimeout,
+          canSleep: false,
+          reason: 'Application not initialized',
+          idleSince: null,
+          sleepCount: 0,
+          wakeCount: 0,
+          lastWakeMs: null,
+        }),
+        status: appStatus(name, legacy),
         pid: runtime?.child.pid ?? null,
         startedAt: runtime?.startedAt ?? null,
         ...metrics.snapshot(name),
@@ -225,28 +246,63 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
     return task;
   }
 
-  async function halt(name: string) {
+  function register(name: string, bundle: Bundle) {
+    const policy = runtimePolicy(bundle, idleTimeout);
+    if (bundle.services && !services.enabled) {
+      policy.pinned = 'Local services disabled';
+      policy.canSleep = false;
+    }
+    const entry = new Lifecycle(policy, (state) => {
+      void enqueue(async () => {
+        // A lease, deploy or delete can supersede this timeout while queued.
+        if (closing || lifecycles.get(name) !== state || !state.expired) {
+          return;
+        }
+        if (services.hold(name)) {
+          state.idle();
+          return;
+        }
+        await halt(name, true);
+        state.sleepCount++;
+      }).catch(console.error);
+    });
+    lifecycles.get(name)?.transition('stopped');
+    lifecycles.set(name, entry);
+    return entry;
+  }
+
+  async function halt(name: string, sleep = false) {
+    const state = lifecycles.get(name);
+    state?.transition('stopping');
     const running = active.get(name);
     active.delete(name);
-    await services.halt(name);
-    if (running) {
-      await stop(running.child);
+    try {
+      if (sleep) {
+        await services.sleep(name);
+      } else {
+        await services.halt(name);
+      }
+    } finally {
+      if (running) {
+        await stop(running.child);
+      }
+      state?.transition(sleep ? 'sleeping' : 'stopped');
     }
   }
 
-  async function launch(app: App, release?: Bundle, restoring = true) {
-    // Only capture the stable app name in the exit listener, never the release.
-    const { name } = app;
-    const bundle = release ?? storedBundle(app.current);
-    const runtime = { ...(await start(name, bundle)), startedAt: Date.now() };
-    active.set(name, runtime);
+  function supervise(name: string, runtime: NonNullable<ReturnType<typeof active.get>>, state: Lifecycle) {
     runtime.child.once('exit', () => {
       if (closing || active.get(name) !== runtime) {
         return;
       }
       active.delete(name);
+      // Startup failures are handled by launch and its caller, including rollback.
+      if (state.status === 'starting') {
+        return;
+      }
+      state.transition('stopped');
       void enqueue(async () => {
-        if (!active.has(name)) {
+        if (lifecycles.get(name) === state && !active.has(name)) {
           await services.halt(name);
         }
       }).catch(console.error);
@@ -256,32 +312,98 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
           return;
         }
         enqueue(async () => {
-          const saved = getApp(name);
-          if (saved && !active.has(name)) {
-            await services.halt(name);
-            await launch(saved);
+          if (lifecycles.get(name) !== state || state.status !== 'stopped' || active.has(name)) {
+            return;
+          }
+          if (state.policy.canSleep) {
+            await wake(name, state);
+          } else {
+            const saved = getApp(name);
+            if (saved) {
+              await launch(saved, storedBundle(saved.current), true, state);
+            }
           }
         }).catch(console.error);
       }, 3000).unref();
     });
-    if (bundle.services) {
-      // The helper connects through the app hostname during its health check.
-      // Stage the route in memory only and undo it on any activation failure.
-      const staged = !routes.has(app.host);
-      if (staged) {
-        routes.set(app.host, name);
+  }
+
+  async function launch(
+    app: App,
+    bundle = storedBundle(app.current),
+    restoring = true,
+    existing?: Lifecycle,
+  ) {
+    const { name } = app;
+    const state = existing ?? register(name, bundle);
+    state.transition('starting');
+    try {
+      const runtime = { ...(await start(name, bundle)), startedAt: Date.now() };
+      active.set(name, runtime);
+      supervise(name, runtime, state);
+      await services.start(name, app.host, bundle.services, restoring, runtime.port);
+      if (active.get(name) !== runtime) {
+        throw new Error('Worker exited while starting local services.');
       }
-      try {
-        await services.start(name, app.host, bundle.services, restoring);
-        if (active.get(name) !== runtime) {
-          throw new Error('Worker exited while starting local services.');
-        }
-      } finally {
-        if (staged) {
-          routes.delete(app.host);
-        }
-      }
+      state.transition('running');
+    } catch (error) {
+      await halt(name);
+      throw error;
     }
+  }
+
+  // Called only inside the command queue. Wait for service readiness before
+  // forwarding the first request. On failure back off without exposing logs.
+  async function wake(name: string, state: Lifecycle) {
+    if (state.retryAt > Date.now()) {
+      throw new Error('Application is cooling down after a failed start.');
+    }
+    const app = getApp(name);
+    if (!app) {
+      throw new Error('Unknown application.');
+    }
+    const started = performance.now();
+    const bundle = storedBundle(app.current);
+    try {
+      await services.prepare(name, app.host, bundle.services, false);
+      await launch(app, bundle, false, state);
+      state.lastWakeMs = Math.round(performance.now() - started);
+      state.wakeCount++;
+    } catch {
+      services.registerDormant(name, bundle.services, 'failed');
+      state.retryAt = Date.now() + 3000;
+      state.transition('stopped');
+      throw new Error('Application could not start. Check the Worker and service configuration.');
+    }
+  }
+
+  async function resolveRequest(host: string) {
+    const name = routes.get(host);
+    if (!name || closing) {
+      return undefined;
+    }
+    if (lifecycles.get(name)?.status !== 'running') {
+      let wait = wakes.get(name);
+      if (!wait) {
+        wait = enqueue(async () => {
+          const state = lifecycles.get(name);
+          if (!closing && state && (state.status === 'sleeping' || state.retryAt)) {
+            await wake(name, state);
+          }
+        }).finally(() => wakes.delete(name));
+        wakes.set(name, wait);
+      }
+      await wait;
+    }
+    if (closing || routes.get(host) !== name) {
+      return undefined;
+    }
+    const state = lifecycles.get(name);
+    const runtime = active.get(name);
+    if (!state || !runtime || state.status !== 'running') {
+      throw new Error('Application unavailable.');
+    }
+    return state.acquire(runtime.port);
   }
 
   async function deployRemote(body: Buffer, mode: Mode, email: string, assertion: string) {
@@ -387,7 +509,7 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
           .all()
           .map((row) => {
             const name = String(row.name);
-            return [name, row.host, active.has(name) ? 'running' : 'stopped'].join('\t');
+            return [name, row.host, appStatus(name, command.statusVersion !== 2)].join('\t');
           })
           .join('\n') || 'No apps deployed.'
       );
@@ -416,7 +538,21 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
       return 'Approved ' + name + '/' + service + ' for ' + host;
     }
     if (command.service !== undefined) {
-      return services.control(name, appName(command.service), command.action, completion);
+      const id = appName(command.service);
+      const state = lifecycles.get(name);
+      if (state && (command.action === 'restart' || command.action === 'self-test')) {
+        if (!services.snapshot(name).some((item) => item.name === id)) {
+          throw new Error('Unknown local service.');
+        }
+        if (state.status === 'sleeping' || state.retryAt) {
+          await wake(name, state);
+          if (command.action === 'restart') {
+            return id + ' is running';
+          }
+        }
+        state.idle();
+      }
+      return services.control(name, id, command.action, completion, () => state?.idle());
     }
     if (command.action === 'logs' || command.action === 'delete' || command.action === 'route') {
       const host = currentHost(name);
@@ -440,17 +576,18 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
           const bundle = current && storedBundle(current.current);
           if (bundle?.services) {
             await services.prepare(name, target, bundle.services, false);
+            const runtime = active.get(name);
+            if (!runtime) {
+              saveRoute(name, target, host, { keepOldHost: command.keepOldHost });
+              return name + ' is routed to ' + appUrl(target);
+            }
             await services.halt(name);
-            routes.set(target, name);
             try {
-              await services.start(name, target, bundle.services, false);
+              await services.start(name, target, bundle.services, false, runtime.port);
               saveRoute(name, target, host, { keepOldHost: command.keepOldHost });
             } catch (error) {
               await services.halt(name);
-              if (!db.prepare('SELECT host FROM aliases WHERE host=?').get(target)) {
-                routes.delete(target);
-              }
-              await services.start(name, host, bundle.services, true);
+              await services.start(name, host, bundle.services, true, runtime.port);
               throw error;
             }
           } else {
@@ -466,6 +603,7 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
         }
       }
       await halt(name);
+      lifecycles.delete(name);
       releaseProcessLink(name);
       revokeServices(name);
       metrics.remove(name);
@@ -534,6 +672,7 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
       if (old) {
         await launch(old);
       } else {
+        lifecycles.delete(name);
         releaseProcessLink(name);
       }
       throw error;
@@ -576,19 +715,13 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
   const admin = createServer((req, res) => {
     void handleCommand(req, res);
   });
-  const gateway = createGateway(
-    (host) => {
+  const gateway = createGateway(resolveRequest, {
+    // All of an app's hostnames share the same dashboard counters.
+    begin: (host) => {
       const name = routes.get(host);
-      return name ? active.get(name)?.port : undefined;
+      return name ? metrics.begin(name) : () => {};
     },
-    {
-      // All of an app's hostnames share the same dashboard counters.
-      begin: (host) => {
-        const name = routes.get(host);
-        return name ? metrics.begin(name) : () => {};
-      },
-    },
-  );
+  });
   async function shutdown() {
     if (closing) {
       return;
@@ -599,7 +732,7 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
     await pending;
     dashboard?.server.close();
     dashboard?.server.closeAllConnections();
-    await Promise.all([...new Set([...active.keys(), ...routes.values()])].map(halt));
+    await Promise.all([...new Set([...active.keys(), ...routes.values()])].map((name) => halt(name)));
     for (const name of new Set(routes.values())) {
       releaseProcessLink(name);
     }
@@ -638,7 +771,14 @@ export async function serve(port: number, dashboardPort = 8788, fetchKeys?: Fetc
           break;
         }
         try {
-          await launch(readApp(row));
+          const app = readApp(row);
+          const bundle = storedBundle(app.current);
+          const state = register(app.name, bundle);
+          if (state.policy.canSleep) {
+            services.registerDormant(app.name, bundle.services);
+          } else {
+            await launch(app, bundle, true, state);
+          }
         } catch (error) {
           console.error(row.name, error instanceof Error ? error.message : 'Startup failed');
         }

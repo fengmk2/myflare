@@ -88,6 +88,56 @@ test('bundle private Node and Python scripts beside a static or prebuilt Worker 
   await assert.rejects(bundle(root), /outside the public assets/);
 });
 
+test('runtime settings travel with the release independently of workerd and service approvals', async (t) => {
+  const { root, write } = fixture(t);
+  write('wrangler.json', { ...config, main: 'index.js' });
+  write('index.js', worker.source);
+  for (const runtime of [
+    { mode: 'auto' },
+    { mode: 'always', idleTimeout: 604_800 },
+    { mode: 'ondemand', idleTimeout: 1 },
+    { idleTimeout: 600 },
+  ]) {
+    write('myflare.json', { runtime });
+    assert.equal(collectServices(root), undefined);
+    const built = await bundle(root);
+    assert.deepEqual(built.bundle.runtime, runtime);
+    assert.ok(!('runtime' in built.bundle.config));
+    const deployed = parseRelease(Buffer.from(JSON.stringify({ action: 'deploy', ...built })));
+    assert.deepEqual(deployed.bundle.runtime, runtime);
+    assert.equal(deployed.bundle.services, undefined);
+  }
+});
+
+test('reject invalid runtime settings in local, restored and HTTPS packages', async (t) => {
+  const { root, write } = fixture(t);
+  write('wrangler.json', { ...config, main: 'index.js' });
+  write('index.js', worker.source);
+  for (const runtime of [
+    null,
+    'auto',
+    [],
+    { mode: 'on-demand' },
+    { mode: null },
+    { mode: 'auto', extra: true },
+    ...[0, -1, 604_801, 1.1, '30', false, null].map((idleTimeout) => ({ idleTimeout })),
+  ]) {
+    write('myflare.json', { runtime });
+    await assert.rejects(bundle(root), /runtime/);
+    assert.throws(() => validateBundle({ ...worker, runtime }), /runtime/);
+    assert.throws(() => validateBundle({ config: {}, source: 'native', native: true, runtime }), /runtime/);
+    const body = Buffer.from(
+      JSON.stringify({ action: 'deploy', name: config.name, bundle: { ...worker, runtime } }),
+    );
+    assert.throws(
+      () => parseRelease(body),
+      (e) => e instanceof DeploymentError && e.status === 400,
+    );
+  }
+  write('myflare.json', { runtime: { mode: 'auto' }, extra: true });
+  await assert.rejects(bundle(root), /myflare.json/);
+});
+
 test('read service declarations from the root of a Void project and preserve the JSONC overlay', async (t) => {
   const { root, write } = fixture(t);
   const output = '.cloudflare/output/v1';
@@ -104,8 +154,17 @@ test('read service declarations from the root of a Void project and preserve the
   });
   write(dir + '/bundle/index.js', worker.source);
   write('myflare.jsonc', { vars: { MARKER: 'overlay' } });
+  const { source, ...declaration } = spec;
+  const runtime = { mode: 'ondemand', idleTimeout: 300 };
+  write('myflare.json', { services: { relay: declaration }, runtime });
   const result = await bundle(root, undefined, true);
+  assert.equal(result.bundle.services?.relay.source, source);
   assert.deepEqual(result.bundle.services, { relay: spec });
+  assert.deepEqual(result.bundle.runtime, runtime);
+  assert.equal(
+    serviceDigest('demo', 'relay', result.bundle.services.relay),
+    serviceDigest('demo', 'relay', spec),
+  );
   assert.deepEqual(result.bundle.config.vars, { MARKER: 'overlay' });
 });
 

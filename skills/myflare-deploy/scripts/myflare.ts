@@ -180,7 +180,16 @@ interface InstalledApp {
   name: string;
   host: string;
   state: string;
+  mode?: 'auto' | 'always' | 'ondemand';
+  idleTimeout?: number;
+  canSleep?: boolean;
   services?: ReturnType<typeof serviceStatus>;
+}
+
+function isAppState(state: unknown): state is string {
+  return (
+    typeof state === 'string' && ['running', 'starting', 'sleeping', 'stopping', 'stopped'].includes(state)
+  );
 }
 
 async function inventory(dest: Destination) {
@@ -201,29 +210,41 @@ async function inventory(dest: Destination) {
     const limits = deploymentLimits(snapshot);
     const hasLimits = snapshot.maxDeploymentBytes !== undefined && snapshot.chunkBytes !== undefined;
     const apps = snapshot.apps.map((app: unknown): InstalledApp => {
-      if (!isRecord(app) || !app.host || (app.status !== 'running' && app.status !== 'stopped')) {
+      if (!isRecord(app) || !app.host || !isAppState(app.status)) {
         fail('Unexpected gateway app status.');
       }
       const host = hostName(app.host);
       if (!matchesAppUrl(app.url, host)) {
         fail('Unexpected gateway app URL.');
       }
+      const { mode, idleTimeout, canSleep } = app;
+      if (
+        (mode !== undefined && mode !== 'auto' && mode !== 'always' && mode !== 'ondemand') ||
+        (idleTimeout !== undefined &&
+          (typeof idleTimeout !== 'number' || !Number.isSafeInteger(idleTimeout) || idleTimeout < 1)) ||
+        (canSleep !== undefined && typeof canSleep !== 'boolean')
+      ) {
+        fail('Unexpected gateway runtime settings.');
+      }
       return {
         name: appName(app.name),
         host,
         state: app.status,
+        mode,
+        idleTimeout,
+        canSleep,
         ...(app.services !== undefined && { services: serviceStatus(app.services) }),
       };
     });
     return { ...dest, api, deployEnabled, localServicesEnabled, serviceAutoApprove, limits, hasLimits, apps };
   }
-  const body = send(dest, '{"action":"list"}');
+  const body = send(dest, '{"action":"list","statusVersion":2}');
   const apps: Array<InstalledApp> =
     body === 'No apps deployed.'
       ? []
       : body.split('\n').map((line) => {
           const [name, host, state, extra] = line.split('\t');
-          if (!host || extra !== undefined || !['running', 'stopped'].includes(state)) {
+          if (!host || extra !== undefined || !isAppState(state)) {
             fail('Unexpected list response');
           }
           return { name: appName(name), host: hostName(host), state };
@@ -290,12 +311,22 @@ async function release(rawName: unknown, rawHost: unknown, bundle: unknown) {
   if (!Array.isArray(migrations)) {
     fail('Invalid release migrations');
   }
+  if (bundle.runtime !== undefined) {
+    const bundler = await client(true);
+    if (typeof bundler.validateRuntime !== 'function') {
+      fail(
+        'Runtime settings require Myflare 0.10.0. Update the skill and run setup or rebuild MYFLARE_CLIENT_DIR.',
+      );
+    }
+    bundler.validateRuntime(bundle.runtime);
+  }
   const summary = {
     name,
     host: host ?? '(existing hostname or gateway default)',
     bytes: data.length,
     sha256: hash(data),
     native: !!bundle.native,
+    runtime: bundle.runtime,
     services: await describeServices(name, bundle.services, bundle.assets),
     assets: metadataKeys(bundle.assets).length,
     modules: metadataKeys(bundle.modules).length,
@@ -396,7 +427,7 @@ async function publish(destination: Destination, item: Awaited<ReturnType<typeof
     const after = (await inventory(dest)).apps.find((app) => app.name === item.name);
     if (
       !after ||
-      after.state !== 'running' ||
+      (after.state !== 'running' && after.state !== 'sleeping') ||
       after.host !== url.hostname ||
       (current && current.host !== after.host) ||
       (item.host && item.host !== after.host)
@@ -407,7 +438,7 @@ async function publish(destination: Destination, item: Awaited<ReturnType<typeof
       for (const service of planned) {
         const actual = after.services?.find((entry) => entry.name === service.name);
         if (
-          actual?.status !== 'running' ||
+          actual?.status !== after.state ||
           actual.runtime !== service.runtime ||
           actual.approvalSha256 !== service.approvalSha256
         ) {

@@ -79,7 +79,7 @@ export function parseRelease(body: Buffer) {
     }
     if (
       Object.keys(data).some(
-        (k) => !['source', 'config', 'assets', 'modules', 'migrations', 'services'].includes(k),
+        (k) => !['source', 'config', 'assets', 'modules', 'migrations', 'services', 'runtime'].includes(k),
       )
     ) {
       throw new Error();

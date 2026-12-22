@@ -19,7 +19,7 @@ import type { BigIntStats } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { isReadable } from 'node:stream';
-import { validateServices } from './service-manifest.ts';
+import { validateRuntime, validateServices } from './service-manifest.ts';
 import { applyMigrations, validateMigrations } from './migrations.ts';
 import { appName, home, workerd } from './project.ts';
 import type { Bundle } from './project.ts';
@@ -70,6 +70,7 @@ export function validateBundle(bundle: unknown): asserts bundle is Bundle {
   if (!isRecord(bundle) || !isRecord(bundle.config) || typeof bundle.source !== 'string') {
     throw new Error('Invalid bundle');
   }
+  validateRuntime(bundle.runtime);
   for (const files of [bundle.assets, bundle.modules]) {
     if (
       files !== undefined &&
