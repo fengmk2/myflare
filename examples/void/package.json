@@ -19,8 +19,8 @@
     "@types/node": "24.19.4",
     "lucide": "1.89.0",
     "typescript": "7.0.2",
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.2000",
-    "vite-plus": "1.10.0",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.5000",
+    "vite-plus": "1.12.0",
     "void": "1.14.0",
     "zod": "4.6.7"
   },
