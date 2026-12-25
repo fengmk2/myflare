@@ -45,6 +45,10 @@ The private directory `$MYFLARE_HOME` defaults to `~/.local/share/myflare`.
 - `<app>/` contains the prepared files, Worker log and persistent `state/` directory. Local Services have separate private working directories. Back up the whole home directory consistently when migrating a host.
 - **Gateway + Admin** reports the shared Rust process. Each app's resource figures cover its Worker and running service processes. Temporary deployment work can increase peak memory. Trend aggregates are flushed once a minute and on graceful shutdown. [Monitoring details](../README.md#monitor-the-gateway-and-admin)
 
+## Admin interface
+
+The [dashboard template](../src/dashboard.html) uses [Apollo](https://design.nakazawa.tech/) with the Myflare orange accent and follows the system appearance. The [Admin stylesheet](../src/dashboard.css) imports the plain HTML preset. [The build](../scripts/assets.ts) bundles the CSS, TypeScript client and app mark into `dist/dashboard.html`. It uses system fonts so a running gateway needs no CDN, web fonts or separate frontend server. Both gateways read the file at startup.
+
 ## Source map
 
 | Follow this path     | Code                                                                                                                                                                |

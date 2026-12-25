@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { chmod, copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { build } from 'esbuild';
 import { transformWithOxc } from 'vite-plus';
 
 // Compile the standalone scripts that workerd embeds in HTML or reads from disk.
@@ -18,6 +19,21 @@ async function page(template: string, client: string) {
     throw new Error('Missing script slot in ' + template);
   }
   return html.replace(marker, () => code.replaceAll('</script', String.raw`<\/script`));
+}
+
+async function dashboardStyles() {
+  // Keep the existing offline CSP. Apollo's optional web fonts are replaced
+  // by the system monospace stack, without fetching any external resources.
+  const result = await build({
+    entryPoints: ['src/dashboard.css'],
+    bundle: true,
+    write: false,
+    minify: true,
+    loader: { '.woff2': 'empty' },
+  });
+  const css = result.outputFiles[0].text.replaceAll(/@font-face\{[^}]*\}/g, '');
+  const license = await readFile('node_modules/@nkzw/design/LICENSE', 'utf8');
+  return ('/*! @nkzw/design\n' + license + '*/\n' + css).replaceAll('</style', String.raw`<\/style`);
 }
 
 async function buildGateway() {
@@ -47,11 +63,14 @@ export async function buildAssets() {
   const dynamic = await compile(native + '/dynamic.ts');
   // Keep the dashboard self-contained, including when the CLI runs offline.
   const dashboard = await page('src/dashboard.html', 'src/dashboard-client.ts');
+  const styles = await dashboardStyles();
   const mark = await readFile('website/public/mark.svg', 'base64');
   await Promise.all([
     writeFile(
       'dist/dashboard.html',
-      dashboard.replaceAll('MYFLARE_MARK', 'data:image/svg+xml;base64,' + mark),
+      dashboard
+        .replace('/* MYFLARE_STYLES */', () => styles)
+        .replaceAll('MYFLARE_MARK', 'data:image/svg+xml;base64,' + mark),
     ),
     writeFile('dist/d1.js', await compile('src/d1-worker.ts')),
     writeFile(

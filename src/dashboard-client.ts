@@ -214,7 +214,8 @@ if (local) {
 let data: Snapshot | undefined;
 let selected: string | undefined;
 let refreshing = false;
-let auto = true;
+const auto = $<HTMLInputElement>('#auto');
+const search = $<HTMLInputElement>('#search');
 const trendApp = $<HTMLSelectElement>('#trend-app');
 const gatewayName = trendApp.options[1].value;
 const trendMetric = $<HTMLSelectElement>('#trend-metric');
@@ -292,12 +293,21 @@ function icon(id: string) {
   svg.append(use);
   return svg;
 }
-function connection(text: string, cls: string) {
-  $('#connection').textContent = text;
-  $('#connection').className = 'status ' + cls;
+function showStatus(badge: HTMLElement, state: string, text = statusLabel(state)) {
+  badge.className = 'nkzw-badge';
+  badge.textContent = text;
+  badge.dataset.state = state;
+  if (state === 'running' || state === 'stopped') {
+    badge.dataset.tone = state === 'running' ? 'success' : 'danger';
+  } else {
+    delete badge.dataset.tone;
+  }
+}
+function connection(text: string, state: string) {
+  showStatus($('#connection'), state, text);
 }
 function signIn() {
-  auto = false;
+  auto.checked = false;
   if (drawer.open) {
     drawer.close();
   }
@@ -393,7 +403,7 @@ function drawSeries(values: Array<number | null>, top: number) {
   }
   const fill = document.createElementNS(ns, 'path');
   fill.setAttribute('d', area);
-  fill.setAttribute('fill', '#fff0e7');
+  fill.classList.add('area');
   fill.setAttribute('stroke', 'none');
   const path = document.createElementNS(ns, 'path');
   path.setAttribute('d', line);
@@ -656,7 +666,7 @@ function table() {
   if (!data) {
     return;
   }
-  const term = $<HTMLInputElement>('#search').value.trim().toLowerCase();
+  const term = search.value.trim().toLowerCase();
   const filter = $<HTMLSelectElement>('#status').value;
   const items = data.apps.filter(
     (app) => (!filter || app.status === filter) && (app.name.includes(term) || app.host.includes(term)),
@@ -685,8 +695,6 @@ function table() {
     const name = element('button', app.name);
     name.dataset.app = app.name;
     name.setAttribute('aria-label', 'View ' + app.name + ' details and logs');
-    const tile = element('span', undefined, 'tile');
-    tile.append(icon('box'));
     const link = element('a', app.host);
     link.append(icon('out'));
     link.href = app.url;
@@ -694,12 +702,14 @@ function table() {
     link.rel = 'noopener noreferrer';
     const info = element('div');
     info.append(name, link);
-    const first = element('div', undefined, 'app');
-    first.append(tile, info);
-    row.insertCell().append(first);
-    row.insertCell().append(element('span', statusLabel(app.status), 'status ' + app.status));
+    info.className = 'app';
+    row.insertCell().append(info);
+    const badge = element('span');
+    showStatus(badge, app.status);
+    row.insertCell().append(badge);
     const runtime = row.insertCell();
     runtime.className = 'runtime';
+    runtime.title = app.reason;
     runtime.append(element('span', runtimeLabel(app)), element('span', app.reason, 'reason'));
     const values = [
       ['CPU', cpu(app.resources)],
@@ -746,20 +756,25 @@ function showLogs(pre: HTMLElement, logs: string) {
 
 function serviceCard(app: string, name: string) {
   const url = '/api/apps/' + encodeURIComponent(app) + '/services/' + encodeURIComponent(name);
-  const card = element('article', undefined, 'service');
+  const card = element('article', undefined, 'nkzw-panel service');
   const heading = element('div', undefined, 'spread');
   const state = element('span');
   heading.append(element('h4', name), state);
-  const meta = element('p', undefined, 'muted');
-  const blocked = element('p', 'Check the service approval and sandbox settings on the gateway.', 'muted');
+  const meta = element('p', undefined, 'nkzw-muted');
+  const blocked = element(
+    'p',
+    'Check the service approval and sandbox settings on the gateway.',
+    'nkzw-muted',
+  );
   const digest = element('details');
   const hash = element('code');
-  digest.append(element('summary', 'Service SHA-256', 'muted'), hash);
-  const actions = element('div', undefined, 'controls');
-  const logs = element('button', 'Logs', 'control');
-  const test = element('button', 'Self-test', 'control');
-  const restart = element('button', 'Restart', 'control');
-  const stop = element('button', 'Stop', 'control alert');
+  digest.append(element('summary', 'Service SHA-256', 'nkzw-muted'), hash);
+  const actions = element('div', undefined, 'nkzw-row');
+  const logs = element('button', 'Logs', 'nkzw-button');
+  const test = element('button', 'Self-test', 'nkzw-button');
+  const restart = element('button', 'Restart', 'nkzw-button');
+  const stop = element('button', 'Stop', 'nkzw-button');
+  stop.dataset.tone = 'danger';
   actions.append(logs, test, restart, stop);
   const message = element('p');
   message.setAttribute('role', 'status');
@@ -807,7 +822,7 @@ function serviceCard(app: string, name: string) {
       return;
     }
     busy = test.disabled = restart.disabled = stop.disabled = true;
-    message.className = 'muted';
+    message.className = 'nkzw-muted';
     message.textContent = action === 'self-test' ? 'Starting self-test…' : 'Waiting for the gateway…';
     try {
       const response = await fetch(url, {
@@ -849,8 +864,7 @@ function serviceCard(app: string, name: string) {
     const running = status === 'running';
     sleeping = status === 'sleeping';
     const failed = ['stopped', 'unhealthy', 'failed'].includes(status);
-    state.className = 'status ' + (running || sleeping ? status : failed ? 'stopped' : 'waiting');
-    state.textContent = statusLabel(status);
+    showStatus(state, running || sleeping ? status : failed ? 'stopped' : 'waiting', statusLabel(status));
     meta.textContent = [
       runtime === 'node' ? 'Node.js' : 'Python',
       pid && 'PID ' + pid,
@@ -937,8 +951,7 @@ async function details() {
   $('#app-name').textContent = app.name;
   $<HTMLAnchorElement>('#external').href = app.url;
   $('#external span').textContent = app.host;
-  $('#state').textContent = statusLabel(app.status);
-  $('#state').className = 'status ' + app.status;
+  showStatus($('#state'), app.status);
   $('#mode').textContent = runtimeLabel(app);
   $('#reason').textContent = app.reason;
   renderResources(app);
@@ -996,7 +1009,7 @@ async function refresh() {
     }
     $('#warning').hidden = true;
     connection('Gateway online', 'running');
-    $('#uptime').textContent = 'Gateway port ' + data.port + '  ·  Up for ' + duration(data.startedAt);
+    $('#uptime').textContent = 'Port ' + data.port + '  ·  Up for ' + duration(data.startedAt);
     $('#gateway-usage').hidden = false;
     $('#gateway-usage span').textContent =
       '· ' + cpu(data.gateway) + ' CPU · ' + memory(data.gateway) + ' RSS';
@@ -1026,12 +1039,14 @@ async function refresh() {
 }
 function report(message: string, style = '') {
   const box = $('#deploy-result');
-  box.className = style;
+  box.className = 'nkzw-note';
+  box.dataset.tone = style === 'alert' ? 'danger' : style === 'success' ? 'success' : 'neutral';
   box.hidden = !message;
   box.textContent = message;
   return box;
 }
 function clearRelease() {
+  $('#filename').textContent = 'Select a .myflare package';
   release = undefined;
   $('#review').hidden = publish.disabled = true;
   confirmUpdate.checked = false;
@@ -1093,6 +1108,7 @@ pack.onchange = async () => {
   if (!file) {
     return;
   }
+  $('#filename').textContent = file.name;
   if (!/\.myflare$/i.test(file.name)) {
     return report('Choose a .myflare package.', 'alert');
   }
@@ -1143,7 +1159,7 @@ pack.onchange = async () => {
       return report('This update omits an existing service. Only a local deployment can remove it.', 'alert');
     }
     $('#deploy-services').hidden = $('#service-warning').hidden = !names.length;
-    $('#service-warning').className = data.serviceAutoApprove ? 'alert' : 'muted';
+    $('#service-warning').className = data.serviceAutoApprove ? 'alert' : 'nkzw-muted';
     $('#service-warning').textContent = data.serviceAutoApprove
       ? 'Automatic approval is enabled. This upload can run new or changed programs on the gateway. Review their code and dependencies before deploying.'
       : 'Before deploying, make sure the gateway administrator has approved these scripts and their dependencies.';
@@ -1330,14 +1346,21 @@ drawer.onclick = (event) => {
     drawer.close();
   }
 };
-$<HTMLInputElement>('#search').oninput = $<HTMLSelectElement>('#status').onchange = table;
+search.oninput = () => {
+  $('#clear-search').hidden = !search.value;
+  table();
+};
+$('#clear-search').onclick = () => {
+  search.value = '';
+  $('#clear-search').hidden = true;
+  search.focus();
+  table();
+};
+$<HTMLSelectElement>('#status').onchange = table;
 sortHeaders();
 $<HTMLButtonElement>('#refresh').onclick = refresh;
-$('#auto').onclick = () => {
-  auto = !auto;
-  $('#auto').setAttribute('aria-pressed', String(auto));
-  $('#auto span').textContent = auto ? 'Auto-refresh · 5s' : 'Auto-refresh off';
-  if (auto) {
+auto.onchange = () => {
+  if (auto.checked) {
     void refresh();
   }
 };
@@ -1374,7 +1397,7 @@ for (const button of rangeButtons) {
   };
 }
 function tick() {
-  if (auto && !document.hidden) {
+  if (auto.checked && !document.hidden) {
     void refresh();
   }
 }

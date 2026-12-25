@@ -115,6 +115,20 @@ test('serves a static dashboard shell and authenticated JSON on loopback', async
   assert.deepEqual(reads, ['apps', 'demo_1']);
 });
 
+test('Admin embeds Apollo without external styles, scripts or fonts', async (t) => {
+  const { call } = await fixture(t);
+  const { body } = await call('/');
+  assert.match(body, /<html [^>]*data-nkzw="auto"/);
+  assert.match(body, /class="nkzw-segments/);
+  assert.match(body, /class="nkzw-switch"/);
+  assert.doesNotMatch(body, /MYFLARE_STYLES|<link[^>]+stylesheet|<script[^>]+src=/i);
+  const css = body.match(/<style>([\s\S]*?)<\/style>/)?.[1];
+  assert.ok(css);
+  assert.ok(css.includes('--nkzw-accent-fill:'));
+  assert.ok(css.includes('.nkzw-button'));
+  assert.doesNotMatch(css, /@font-face|@import|url\((?!['"]?data:)/i);
+});
+
 test('each dashboard requires its own bearer token in a single header', async (t) => {
   const { call, token, reads, authorization } = await fixture(t);
   const other = await fixture(t);

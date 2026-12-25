@@ -1,1177 +1,17 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-nkzw="auto" data-nkzw-accent="orange" data-nkzw-shape="default">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Myflare · Dashboard</title>
     <link rel="icon" href="MYFLARE_MARK" type="image/svg+xml" />
     <style>
-      :root {
-        font:
-          14px/1.5 -apple-system,
-          BlinkMacSystemFont,
-          'Segoe UI',
-          sans-serif;
-        color: #1d232b;
-        background: #f7f8fa;
-        --muted: #697280;
-        --line: #e3e6ea;
-        --orange: #f56627;
-        --ink: #17202a;
-        font-variant-numeric: tabular-nums;
-      }
-      * {
-        box-sizing: border-box;
-      }
-      [hidden] {
-        display: none !important;
-      }
-      body,
-      h1,
-      h2,
-      h3,
-      p,
-      pre,
-      dl,
-      dd {
-        margin: 0;
-      }
-      button,
-      input,
-      select {
-        font: inherit;
-        color: inherit;
-      }
-      button,
-      select,
-      a,
-      .apps tbody tr {
-        cursor: pointer;
-      }
-      button,
-      a {
-        display: inline-flex;
-        align-items: center;
-        gap: 7px;
-        text-decoration: none;
-        color: inherit;
-        border: none;
-        background: none;
-        padding: 0;
-        font-weight: 550;
-      }
-      button:hover,
-      a:hover {
-        color: #c54b17;
-      }
-      button:disabled {
-        cursor: wait;
-        opacity: 0.6;
-      }
-      :focus-visible {
-        outline: 3px solid #ffb78c;
-        outline-offset: 3px;
-      }
-      svg {
-        width: 17px;
-        height: 17px;
-        flex: none;
-        fill: none;
-        stroke: currentColor;
-        stroke-width: 1.8;
-        stroke-linecap: round;
-        stroke-linejoin: round;
-        vertical-align: middle;
-      }
-      .wrap {
-        width: min(1240px, 92%);
-        margin: auto;
-      }
-      .flex,
-      .spread,
-      .brand,
-      .status,
-      header .wrap,
-      .app,
-      .controls,
-      .measure {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-      }
-      .spread,
-      header .wrap {
-        justify-content: space-between;
-      }
-      header {
-        background: white;
-        border-bottom: 1px solid var(--line);
-      }
-      header .wrap {
-        min-height: 67px;
-      }
-      .brand {
-        font-size: 21px;
-        font-weight: 740;
-        letter-spacing: -0.9px;
-      }
-      .brand small {
-        color: #606b78;
-        font-size: 14px;
-        letter-spacing: -0.2px;
-        font-weight: 500;
-        border-left: 1px solid #dce0e6;
-        margin-left: 8px;
-        padding-left: 17px;
-      }
-      .status {
-        gap: 7px;
-        font-size: 13px;
-        font-weight: 500;
-        color: #535e6d;
-        white-space: nowrap;
-      }
-      .status:before {
-        content: '';
-        width: 7px;
-        height: 7px;
-        border-radius: 50%;
-        background: #9ba3af;
-      }
-      .status.running:before {
-        background: #119765;
-        box-shadow: 0 0 0 3px #23a97916;
-      }
-      .status.sleeping:before {
-        background: #597acc;
-      }
-      .status.starting:before,
-      .status.stopping:before,
-      .status.waiting:before {
-        background: #da921b;
-      }
-      .status.stopped:before {
-        background: #e05b42;
-      }
-      main {
-        padding: 36px 0 32px;
-      }
-      h1 {
-        font-size: 31px;
-        letter-spacing: -1.15px;
-        line-height: 1.25;
-        font-weight: 670;
-      }
-      h2 {
-        font-size: 18px;
-        letter-spacing: -0.45px;
-        font-weight: 630;
-      }
-      h3 {
-        font-size: 15px;
-        font-weight: 600;
-      }
-      .muted,
-      footer {
-        color: var(--muted);
-        font-size: 13px;
-      }
-      .title p {
-        margin-top: 6px;
-      }
-      #gateway-usage {
-        margin-top: 6px;
-        font-size: 13px;
-        color: #455162;
-        flex-wrap: wrap;
-        gap: 5px;
-      }
-      #gateway-usage:hover {
-        color: #b64412;
-      }
-      #gateway-usage svg {
-        color: #dc561b;
-      }
-      .controls {
-        gap: 9px;
-      }
-      .control,
-      input,
-      select {
-        background: white;
-        border: 1px solid #d9dee5;
-        border-radius: 8px;
-        padding: 0 12px;
-        height: 36px;
-        box-shadow: 0 1px 2px #16264005;
-        font-weight: 500;
-        font-size: 13px;
-      }
-      .control:hover,
-      select:hover {
-        background: #fafafa;
-        border-color: #c7ccd4;
-        color: var(--ink);
-      }
-      #auto[aria-pressed='true'] svg {
-        color: #13845b;
-      }
-      .panel {
-        background: white;
-        border: 1px solid var(--line);
-        border-radius: 14px;
-        box-shadow: 0 2px 3px #0f244003;
-      }
-      .metrics {
-        display: grid;
-        grid-template-columns: repeat(5, minmax(0, 1fr));
-        gap: 16px;
-        margin: 24px 0 20px;
-      }
-      .metric {
-        padding: 19px 21px 17px;
-        position: relative;
-      }
-      .metric p {
-        font-size: 13px;
-        font-weight: 520;
-        color: #565f6d;
-      }
-      .metric strong {
-        display: block;
-        font-size: 31px;
-        margin-top: 9px;
-        letter-spacing: -1px;
-        font-weight: 620;
-        line-height: 1.24;
-      }
-      .metric small {
-        color: #848d99;
-        font-size: 18px;
-        font-weight: 460;
-        letter-spacing: 0;
-      }
-      .measure {
-        position: absolute;
-        right: 19px;
-        top: 18px;
-        width: 31px;
-        height: 31px;
-        border-radius: 9px;
-        justify-content: center;
-        background: #fff0e7;
-        color: #dc561b;
-      }
-      .metric:first-child .measure {
-        background: #e4f7ef;
-        color: #078557;
-      }
-      .metric:nth-child(2) .measure {
-        background: #ecf2ff;
-        color: #4566b6;
-      }
-      .metric:nth-child(4) .measure {
-        background: #fef0ee;
-        color: #d55241;
-      }
-      .metric:last-child .measure {
-        background: #eeedfe;
-        color: #6553c7;
-      }
-      .traffic {
-        margin-bottom: 20px;
-        padding: 20px 23px;
-      }
-      .trend-bar,
-      .trend-bar .controls {
-        flex-wrap: wrap;
-      }
-      .trend-bar select {
-        height: 31px;
-        max-width: 230px;
-        padding-inline: 8px;
-      }
-      #trend-caption {
-        margin-top: 12px;
-        font-size: 12px;
-        display: flex;
-        justify-content: space-between;
-        gap: 5px;
-        flex-wrap: wrap;
-      }
-      #reading {
-        color: var(--ink);
-        font-weight: 550;
-      }
-      #gateway-note {
-        padding-top: 10px;
-        font-size: 12px;
-      }
-      #view-trends {
-        color: #b64412;
-        font-size: 13px;
-        margin-block: 12px 4px;
-      }
-      .ranges {
-        display: flex;
-        border: 1px solid var(--line);
-        border-radius: 8px;
-        padding: 3px;
-        gap: 2px;
-      }
-      .ranges button {
-        padding: 3px 11px;
-        color: var(--muted);
-        font-size: 12px;
-        border-radius: 5px;
-      }
-      .ranges [aria-pressed='true'] {
-        color: #202833;
-        background: #eff1f5;
-      }
-      #plot {
-        height: 144px;
-        margin: 21px 8px 25px 44px;
-        position: relative;
-        border-bottom: 1px solid var(--line);
-        touch-action: pan-y;
-        cursor: crosshair;
-      }
-      .gridline {
-        position: absolute;
-        width: 100%;
-        border-top: 1px dashed var(--line);
-        pointer-events: none;
-      }
-      .gridline span {
-        position: absolute;
-        right: calc(100% + 11px);
-        transform: translateY(-55%);
-        color: var(--muted);
-        font-size: 11px;
-      }
-      .bars {
-        display: flex;
-        height: 100%;
-        position: relative;
-        justify-content: space-evenly;
-      }
-      #plot .series {
-        position: absolute;
-        inset: 0;
-        width: 100%;
-        height: 100%;
-        stroke: #f56627;
-        stroke-width: 2;
-        overflow: visible;
-        pointer-events: none;
-      }
-      .series path {
-        vector-effect: non-scaling-stroke;
-      }
-      .bucket {
-        flex: 1;
-        display: flex;
-        justify-content: center;
-        align-items: end;
-        min-width: 0;
-        position: relative;
-      }
-      .bucket.current {
-        background: #ffebdf;
-      }
-      .bucket i {
-        width: 65%;
-        max-width: 55px;
-        background: #ff783f;
-        border-radius: 4px 4px 0 0;
-      }
-      .bucket.current i {
-        background: #e45319;
-      }
-      .samples .bucket.current {
-        background: linear-gradient(
-          to right,
-          transparent calc(50% - 1px),
-          #f5662777 50%,
-          transparent calc(50% + 1px)
-        );
-      }
-      .samples .bucket i {
-        display: none;
-        position: absolute;
-        width: 7px;
-        height: 7px;
-        transform: translateY(50%);
-        border-radius: 50%;
-      }
-      .samples .bucket.current i,
-      .samples .bucket i.isolated {
-        display: block;
-      }
-      .bucket span {
-        position: absolute;
-        top: calc(100% + 7px);
-        color: var(--muted);
-        font-size: 11px;
-        white-space: nowrap;
-      }
-      .bucket:first-child span {
-        left: 0;
-      }
-      .bucket:last-child span {
-        right: 0;
-      }
-      #quiet {
-        position: absolute;
-        inset: 0;
-        display: grid;
-        place-content: center;
-        color: var(--muted);
-        background: #ffffffbf;
-        pointer-events: none;
-        font-size: 13px;
-        padding: 0 8px;
-        text-align: center;
-      }
-      .apps {
-        overflow: hidden;
-      }
-      .tablebar {
-        padding: 18px 22px;
-        gap: 16px;
-        flex-wrap: wrap;
-      }
-      #total {
-        background: #f0f2f5;
-        color: #5e6776;
-        font-size: 12px;
-        border-radius: 6px;
-        padding: 2px 7px;
-      }
-      .search {
-        display: flex;
-        align-items: center;
-        position: relative;
-      }
-      .search svg {
-        position: absolute;
-        left: 11px;
-        color: #858d99;
-        width: 16px;
-      }
-      input {
-        width: 210px;
-        font-weight: 400;
-        padding-left: 34px;
-      }
-      table {
-        width: 100%;
-        border-collapse: collapse;
-        text-align: left;
-        font-size: 13px;
-      }
-      th,
-      td {
-        padding: 15px 10px;
-        border-top: 1px solid #e9ebef;
-        white-space: nowrap;
-      }
-      th {
-        padding-block: 10px;
-        font-size: 12px;
-        font-weight: 510;
-        background: #fafbfc;
-        color: #657080;
-      }
-      :where(.apps) th:first-child,
-      :where(.apps) td:first-child {
-        padding-left: 23px;
-        width: 21%;
-      }
-      [data-sort] button {
-        gap: 4px;
-        font-weight: inherit;
-      }
-      [data-sort] svg {
-        height: 12px;
-        width: 12px;
-        stroke-width: 2.3;
-      }
-      [aria-sort] button {
-        color: #ad400e;
-      }
-      [aria-sort='ascending'] path:last-child,
-      [aria-sort='descending'] path:first-child {
-        opacity: 0.2;
-      }
-      .runtime {
-        width: 17%;
-        white-space: normal;
-        overflow-wrap: anywhere;
-        font-weight: 550;
-      }
-      .reason {
-        display: block;
-        font-weight: 400;
-        font-size: 12px;
-        color: #616c7d;
-        margin-top: 2px;
-      }
-      :where(.apps) th:last-child,
-      :where(.apps) td:last-child {
-        padding-right: 23px;
-        text-align: right;
-      }
-      :where(.apps) td:last-child {
-        color: #6c7787;
-      }
-      .apps tbody tr:hover {
-        background: #fafbfc;
-      }
-      .app {
-        gap: 12px;
-      }
-      .app button {
-        font-size: 14px;
-        font-weight: 610;
-        letter-spacing: -0.15px;
-        overflow-wrap: anywhere;
-        white-space: normal;
-        text-align: left;
-      }
-      .app div {
-        min-width: 0;
-      }
-      .app a {
-        display: flex;
-        width: fit-content;
-        font-weight: 400;
-        font-size: 12px;
-        color: var(--muted);
-        gap: 3px;
-        overflow-wrap: anywhere;
-        white-space: normal;
-      }
-      .app a:hover {
-        color: #ca4d16;
-      }
-      .app a svg {
-        width: 12px;
-      }
-      .tile {
-        border-radius: 10px;
-        width: 36px;
-        height: 36px;
-        display: grid;
-        place-items: center;
-        background: #f1f3f7;
-        color: #556175;
-        flex: none;
-      }
-      .tile svg {
-        width: 20px;
-        height: 20px;
-      }
-      td .status {
-        display: inline-flex;
-        padding: 3px 10px;
-        border-radius: 20px;
-        font-size: 12px;
-        background: #fff1ed;
-        color: #b93e22;
-      }
-      td .status.running {
-        color: #097552;
-        background: #eaf8f1;
-      }
-      td .status.sleeping {
-        color: #3657a5;
-        background: #ecf2ff;
-      }
-      td .status.starting,
-      td .status.stopping {
-        color: #92530d;
-        background: #fff4e0;
-      }
-      td .status:before {
-        box-shadow: none !important;
-        width: 6px;
-        height: 6px;
-      }
-      .alert {
-        color: #bd3629;
-      }
-      #empty {
-        text-align: center;
-        padding: 45px 15px;
-        color: var(--muted);
-      }
-      footer {
-        display: flex;
-        justify-content: space-between;
-        gap: 10px;
-        flex-wrap: wrap;
-        padding: 16px 2px;
-        font-size: 12px;
-      }
-      #warning {
-        background: #fff3e4;
-        border: 1px solid #ffdfab;
-        padding: 12px;
-        border-radius: 8px;
-        color: #8e481a;
-        margin: 16px 0;
-      }
-      #login {
-        max-width: 460px;
-        margin: 13vh auto;
-        padding: 32px;
-      }
-      #login p {
-        color: var(--muted);
-        margin-top: 13px;
-      }
-      #login code {
-        background: #f3f4f6;
-        display: block;
-        margin-top: 16px;
-        padding: 12px;
-        border-radius: 8px;
-      }
-      dialog {
-        padding: 0;
-        margin: 0 0 0 auto;
-        width: min(510px, 100%);
-        max-width: none;
-        height: 100dvh;
-        max-height: none;
-        border: 0;
-        box-shadow: -6px 0 36px #15202d19;
-        color: inherit;
-      }
-      dialog::backdrop {
-        background: #1220354a;
-      }
-      .drawer {
-        padding: 28px;
-      }
-      .drawer h2 {
-        font-size: 23px;
-        overflow-wrap: anywhere;
-      }
-      #external {
-        color: #b54616;
-        overflow-wrap: anywhere;
-        font-weight: 500;
-        margin: 6px 0 22px;
-      }
-      #close {
-        padding: 8px;
-      }
-      #reason {
-        margin-top: 5px;
-        overflow-wrap: anywhere;
-      }
-      #resources {
-        border-top: 1px solid var(--line);
-        margin-top: 16px;
-        padding-top: 16px;
-      }
-      #resource-table {
-        margin: 8px 0;
-      }
-      #resource-table th,
-      #resource-table td {
-        padding: 7px 0 7px 10px;
-        text-align: right;
-      }
-      #resource-table th:first-child {
-        padding-left: 0;
-        text-align: left;
-        white-space: normal;
-        overflow-wrap: anywhere;
-      }
-      #resource-table thead th {
-        background: none;
-        border-top: 0;
-      }
-      #resource-table tbody th {
-        background: none;
-        color: inherit;
-        font-size: inherit;
-      }
-      #resource-table tr:last-child:not(:first-child) > * {
-        font-weight: 620;
-      }
-      #resource-note {
-        font-size: 12px;
-      }
-      #services {
-        margin-bottom: 24px;
-      }
-      .service {
-        margin-top: 12px;
-        border: 1px solid var(--line);
-        border-radius: 11px;
-        padding: 14px;
-        overflow-wrap: anywhere;
-      }
-      .service h4 {
-        margin: 0;
-        font-size: 14px;
-        font-weight: 600;
-      }
-      .service .spread,
-      .service .controls {
-        flex-wrap: wrap;
-        gap: 7px;
-      }
-      .service p {
-        margin-top: 6px;
-      }
-      .service summary {
-        cursor: pointer;
-        font-size: 12px;
-        width: fit-content;
-      }
-      .service details {
-        margin-top: 6px;
-      }
-      .service code {
-        font-size: 12px;
-        user-select: all;
-      }
-      .service .controls {
-        margin-top: 12px;
-      }
-      .service .control {
-        padding: 0 10px;
-        height: 33px;
-      }
-      .service .control[aria-expanded='true'] {
-        border-color: #f8c6ad;
-        background: #fff4ee;
-        color: #ac4013;
-      }
-      .service button:disabled {
-        cursor: not-allowed;
-      }
-      .service pre {
-        min-height: 0;
-        max-height: 220px;
-        padding: 12px;
-        margin-bottom: 0;
-      }
-      .service [role='status'] {
-        font-size: 13px;
-      }
-      .service [role='status']:empty {
-        display: none;
-      }
-      dl {
-        margin: 15px 0 24px;
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 20px 12px;
-        border-block: 1px solid var(--line);
-        padding: 20px 0;
-      }
-      dd {
-        font-weight: 560;
-        margin-top: 3px;
-      }
-      dt {
-        font-size: 12px;
-        color: var(--muted);
-      }
-      pre {
-        white-space: pre-wrap;
-        overflow-wrap: anywhere;
-        font:
-          12px/1.7 ui-monospace,
-          monospace;
-        margin: 12px 0;
-        border-radius: 10px;
-        padding: 16px;
-        background: #19212d;
-        color: #dfe6ef;
-        min-height: 160px;
-        max-height: 46vh;
-        overflow: auto;
-      }
-      .control.primary,
-      .control.primary:hover {
-        background: #cf4812;
-        color: white;
-        border-color: #c8430d;
-      }
-      .control.primary:not(:disabled):hover {
-        background: #b73d0b;
-      }
-      #upload {
-        margin: auto;
-        width: min(500px, 94%);
-        height: auto;
-        max-height: 94dvh;
-        padding: 24px;
-        border-radius: 16px;
-        box-shadow: 0 24px 64px #15202d30;
-      }
-      #upload h2 {
-        font-size: 21px;
-      }
-      #upload p {
-        margin-top: 10px;
-      }
-      #dismiss {
-        padding: 6px;
-      }
-      #package {
-        display: block;
-        width: 100%;
-        font-weight: 450;
-        padding: 0 10px 0 0;
-        height: auto;
-        margin-top: 18px;
-      }
-      #package::file-selector-button {
-        font: inherit;
-        font-weight: 550;
-        background: #f5f6f8;
-        padding: 10px 14px;
-        margin: 0 12px 0 0;
-        border: none;
-        border-right: 1px solid var(--line);
-        cursor: pointer;
-      }
-      #upload dl {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 13px;
-        margin: 18px 0 0;
-        padding: 16px 0;
-      }
-      #upload dd {
-        overflow-wrap: anywhere;
-        font-size: 13px;
-      }
-      #upload dl div:nth-child(n + 5) {
-        grid-column: 1/-1;
-      }
-      #deploy-files dd,
-      #digest {
-        font:
-          12px/1.5 ui-monospace,
-          monospace;
-        white-space: pre-wrap;
-      }
-      #deploy-files dd {
-        max-height: 80px;
-        overflow: auto;
-      }
-      #replace-release {
-        display: flex;
-        align-items: flex-start;
-        gap: 9px;
-        overflow-wrap: anywhere;
-        margin-top: 15px;
-        cursor: pointer;
-        font-size: 13px;
-      }
-      #confirm {
-        height: 16px;
-        width: 16px;
-        margin: 2px 0 0;
-        flex: none;
-        accent-color: #cd470f;
-      }
-      #deploy-result {
-        margin-top: 16px;
-        overflow-wrap: anywhere;
-        border-radius: 9px;
-        padding: 12px;
-        background: #f2f4f7;
-        font-size: 13px;
-      }
-      #deploy-result.alert {
-        background: #fff1ed;
-      }
-      #deploy-result.success {
-        background: #eaf8f1;
-        color: #097552;
-      }
-      #deploy-result a {
-        display: flex;
-        margin-top: 5px;
-        width: fit-content;
-        max-width: 100%;
-        text-decoration: underline;
-      }
-      #deploy-result progress {
-        display: block;
-        width: 100%;
-        height: 8px;
-        margin-top: 7px;
-        accent-color: #cf4812;
-      }
-      #deploy-actions {
-        justify-content: flex-end;
-        margin-top: 22px;
-      }
-      #publish:disabled {
-        cursor: not-allowed;
-      }
-      @media (max-width: 1240px) {
-        .metrics {
-          gap: 10px;
-        }
-        .metric {
-          padding: 16px;
-        }
-        .measure {
-          right: 10px;
-          top: 12px;
-          width: 25px;
-          height: 25px;
-        }
-        td,
-        th {
-          padding-inline: 7px;
-        }
-        .tile {
-          display: none;
-        }
-      }
-      @media (max-width: 1080px) {
-        main {
-          padding-top: 24px;
-        }
-        .metrics {
-          grid-template-columns: repeat(6, minmax(0, 1fr));
-          margin-top: 16px;
-        }
-        .metric {
-          grid-column: span 2;
-        }
-        .metric:nth-child(-n + 2) {
-          grid-column: span 3;
-        }
-        h1 {
-          font-size: 27px;
-        }
-        .metric strong {
-          font-size: 27px;
-        }
-        .title {
-          align-items: start;
-        }
-        .traffic,
-        .tablebar {
-          padding: 16px;
-        }
-        .tablebar .controls {
-          width: 100%;
-        }
-        .search {
-          flex: 1;
-        }
-        input {
-          width: 100%;
-          min-width: 0;
-        }
-        .apps table,
-        .apps tbody {
-          display: block;
-        }
-        .apps thead {
-          display: block;
-          background: #fafbfc;
-          border-top: 1px solid var(--line);
-        }
-        .apps thead tr {
-          padding: 0 16px;
-          display: flex;
-          align-items: center;
-          gap: 20px;
-        }
-        .apps thead tr::before {
-          content: 'Sort by';
-          color: var(--muted);
-          font-size: 12px;
-        }
-        .apps thead th {
-          padding: 0;
-          border: 0;
-        }
-        [data-sort] button {
-          padding-block: 10px;
-        }
-        .apps th:not([data-sort]) {
-          display: none;
-        }
-        .apps tbody tr {
-          padding: 16px;
-          display: grid;
-          grid-template-columns: repeat(6, minmax(0, 1fr));
-          align-items: center;
-          border-top: 1px solid var(--line);
-          gap: 14px 4px;
-        }
-        .apps td {
-          border: none;
-          padding: 0;
-          font-size: 13px;
-          white-space: normal;
-        }
-        .apps td:first-child {
-          grid-column: 1/6;
-          padding: 0;
-          width: auto;
-        }
-        .apps td:nth-child(2) {
-          justify-self: end;
-        }
-        td.runtime {
-          grid-column: 1/-1;
-          width: auto;
-          display: flex;
-          align-items: baseline;
-          gap: 10px;
-        }
-        td.runtime span:first-child {
-          flex: none;
-        }
-        td[data-label]::before {
-          content: attr(data-label);
-          font-size: 11px;
-          color: var(--muted);
-          display: block;
-          margin-bottom: 3px;
-        }
-        .apps td[data-label='Sockets'],
-        .apps td:last-child {
-          display: none;
-        }
-        .tile {
-          display: grid;
-        }
-        .brand small {
-          display: none;
-        }
-      }
-      @media (max-width: 640px) {
-        .apps td[data-label] {
-          grid-column: span 2;
-        }
-      }
-      @media (max-width: 540px) {
-        .metric:nth-child(n + 3) .measure {
-          display: none;
-        }
-        .title {
-          flex-wrap: wrap;
-          gap: 15px;
-        }
-        .title .controls {
-          width: 100%;
-        }
-        .title .controls button {
-          justify-content: center;
-          flex: 1;
-        }
-        .metric {
-          padding: 14px;
-        }
-        .metric p {
-          font-size: 12px;
-        }
-        .metric strong {
-          font-size: 25px;
-        }
-        .measure {
-          width: 21px;
-          height: 21px;
-          right: 10px;
-          top: 12px;
-          border-radius: 6px;
-        }
-        .measure svg {
-          width: 13px;
-        }
-        .trend-bar .controls,
-        .ranges {
-          width: 100%;
-          gap: 4px;
-        }
-        .trend-bar select {
-          min-width: 0;
-          max-width: none;
-          flex: 1;
-        }
-        .trend-bar .controls:has(#trend-metric:not([hidden])) h2 {
-          flex-basis: 100%;
-          margin-bottom: 5px;
-        }
-        #trend-caption {
-          flex-direction: column;
-        }
-        .ranges button {
-          flex: 1;
-          justify-content: center;
-          padding-inline: 1px;
-        }
-        #plot {
-          height: 126px;
-          margin-inline: 37px 0;
-        }
-        .title .controls {
-          flex-wrap: wrap;
-        }
-        .title .controls button {
-          white-space: nowrap;
-        }
-        #upload {
-          padding: 18px;
-        }
-        .drawer {
-          padding: 21px;
-        }
-        .tile {
-          display: none;
-        }
-        h2 {
-          font-size: 16px;
-        }
-        .brand {
-          font-size: 19px;
-        }
-        .brand img {
-          width: 24px;
-          height: auto;
-        }
-      }
-      @media (max-width: 390px) {
-        #resource-table {
-          font-size: 12px;
-        }
-        #resource-table th,
-        #resource-table td {
-          padding-left: 6px;
-        }
-        .metric:nth-child(n + 3) {
-          padding-inline: 8px;
-        }
-        .metric:nth-child(n + 3) strong {
-          font-size: clamp(18px, 5.4vw, 21px);
-        }
-        .metric p {
-          font-size: 11px;
-        }
-      }
+      /* MYFLARE_STYLES */
     </style>
   </head>
   <body>
     <svg xmlns="http://www.w3.org/2000/svg" style="display: none" aria-hidden="true">
+      <symbol id="x" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6" /></symbol>
       <symbol id="box" viewBox="0 0 24 24">
         <path d="m12 2 9 5v10l-9 5-9-5V7zm0 20V12L3 7m9 5 9-5M7.5 4.5l9 5" />
       </symbol>
@@ -1199,86 +39,95 @@
       <symbol id="arrow" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></symbol>
     </svg>
     <header>
-      <div class="wrap">
+      <div class="nkzw-page spread masthead">
         <div class="brand">
-          <img src="MYFLARE_MARK" width="28" height="28" alt="" />Myflare<small>Dashboard</small>
+          <img src="MYFLARE_MARK" width="28" height="28" alt="" />Myflare<small>Admin</small>
         </div>
-        <span id="connection" class="status" role="status">Connecting</span>
+        <span id="connection" class="nkzw-badge" role="status">Connecting</span>
       </div>
     </header>
-    <main class="wrap">
-      <section class="panel" id="login" hidden>
-        <h2>Administrator access required</h2>
+    <main class="nkzw-page">
+      <section class="nkzw-panel nkzw-stack" id="login" hidden>
+        <h1 class="nkzw-heading">Administrator access required</h1>
         <p id="instructions">
           Run this command on the machine hosting Myflare to open a private dashboard session.
         </p>
         <code id="command">myflare dashboard</code>
-        <button id="sign-in" class="control" hidden>Sign in again</button>
+        <button id="sign-in" class="nkzw-button" data-variant="primary" hidden>Sign in again</button>
       </section>
-      <div id="warning" role="alert" hidden></div>
+      <div class="nkzw-note" data-tone="warning" id="warning" role="alert" hidden></div>
       <div id="content" hidden>
         <div class="spread title">
           <div>
-            <h1>Overview</h1>
-            <p id="uptime" class="muted"></p>
-            <button id="gateway-usage" hidden title="View gateway and Admin trends">
-              <svg><use href="#pulse" /></svg>Gateway + Admin <span></span>
-              <svg><use href="#arrow" /></svg>
-            </button>
+            <h1 class="nkzw-title">Overview</h1>
+            <div class="nkzw-row metadata">
+              <p id="uptime" class="nkzw-muted"></p>
+              <button
+                class="nkzw-button"
+                data-variant="quiet"
+                data-size="small"
+                id="gateway-usage"
+                hidden
+                title="View gateway and Admin trends"
+              >
+                <svg><use href="#pulse" /></svg>Gateway + Admin <span></span>
+                <svg><use href="#arrow" /></svg>
+              </button>
+            </div>
           </div>
-          <div class="controls">
-            <button class="control" id="auto" aria-pressed="true">
-              <svg><use href="#pulse" /></svg><span>Auto-refresh · 5s</span>
-            </button>
-            <button class="control" id="refresh">
+          <div class="nkzw-row controls">
+            <label class="nkzw-switch"
+              ><input id="auto" type="checkbox" role="switch" checked />Auto-refresh · 5s</label
+            >
+            <button class="nkzw-button" id="refresh" title="Refresh" aria-label="Refresh">
               <svg><use href="#reload" /></svg>Refresh
             </button>
-            <button class="control primary" id="deploy" hidden>
+            <button class="nkzw-button" data-variant="primary" id="deploy" hidden>
               <svg><use href="#upload-icon" /></svg>Deploy
             </button>
           </div>
         </div>
-        <div class="metrics">
-          <div class="panel metric">
-            <p>Running apps</p>
-            <span class="measure"
-              ><svg><use href="#box" /></svg></span
-            ><strong><span id="running"></span> <small id="deployed"></small></strong>
+        <div class="nkzw-panel metrics">
+          <div class="metric">
+            <p>
+              <svg><use href="#box" /></svg>Running apps
+            </p>
+            <strong><span id="running"></span> <small id="deployed"></small></strong>
           </div>
-          <div class="panel metric">
-            <p>Sleeping apps</p>
-            <span class="measure"
-              ><svg><use href="#moon" /></svg></span
-            ><strong id="sleeping"></strong>
+          <div class="metric">
+            <p>
+              <svg><use href="#moon" /></svg>Sleeping apps
+            </p>
+            <strong id="sleeping"></strong>
           </div>
-          <div class="panel metric">
-            <p>Requests</p>
-            <span class="measure"
-              ><svg><use href="#pulse" /></svg></span
-            ><strong id="requests"></strong>
+          <div class="metric">
+            <p>
+              <svg><use href="#pulse" /></svg>Requests
+            </p>
+            <strong id="requests"></strong>
           </div>
-          <div class="panel metric">
-            <p>Server errors</p>
-            <span class="measure"
-              ><svg><use href="#warning-icon" /></svg></span
-            ><strong id="errors"></strong>
+          <div class="metric">
+            <p>
+              <svg><use href="#warning-icon" /></svg>Server errors
+            </p>
+            <strong id="errors"></strong>
           </div>
-          <div class="panel metric">
-            <p>WebSockets</p>
-            <span class="measure"
-              ><svg><use href="#plug" /></svg></span
-            ><strong id="sockets"></strong>
+          <div class="metric">
+            <p>
+              <svg><use href="#plug" /></svg>WebSockets
+            </p>
+            <strong id="sockets"></strong>
           </div>
         </div>
-        <section class="panel traffic" aria-labelledby="trend-title">
+        <section class="nkzw-panel traffic" aria-labelledby="trend-title">
           <div class="spread trend-bar">
-            <div class="controls">
-              <h2 id="trend-title">Trends</h2>
-              <select id="trend-app" aria-label="Application for trends">
+            <div class="nkzw-row controls">
+              <h2 class="nkzw-heading" id="trend-title">Trends</h2>
+              <select class="nkzw-input" id="trend-app" aria-label="Application for trends">
                 <option value="">All applications</option>
                 <option value="@gateway">Gateway + Admin</option>
               </select>
-              <select id="trend-metric" aria-label="Trend metric" hidden>
+              <select class="nkzw-input" id="trend-metric" aria-label="Trend metric" hidden>
                 <option value="requests">Requests</option>
                 <option value="errors">Server errors (5xx)</option>
                 <option value="avgMs">Avg latency</option>
@@ -1286,39 +135,53 @@
                 <option value="rssKiB">Memory (RSS)</option>
               </select>
             </div>
-            <div class="ranges" aria-label="Trend window" role="group">
-              <button data-range="5m">5m</button>
-              <button data-range="15m">15m</button>
-              <button data-range="30m" aria-pressed="true">30m</button>
-              <button data-range="1h" hidden>1h</button>
-              <button data-range="24h" hidden>24h</button>
-              <button data-range="7d" hidden>7d</button>
-              <button data-range="30d" hidden>30d</button>
+            <div class="nkzw-segments ranges" aria-label="Trend window" role="group">
+              <button class="nkzw-button" data-range="5m">5m</button>
+              <button class="nkzw-button" data-range="15m">15m</button>
+              <button class="nkzw-button" data-range="30m" aria-pressed="true">30m</button>
+              <button class="nkzw-button" data-range="1h" hidden>1h</button>
+              <button class="nkzw-button" data-range="24h" hidden>24h</button>
+              <button class="nkzw-button" data-range="7d" hidden>7d</button>
+              <button class="nkzw-button" data-range="30d" hidden>30d</button>
             </div>
           </div>
-          <div id="trend-caption" class="muted"><span id="interval"></span><span id="reading"></span></div>
+          <div id="trend-caption" class="nkzw-muted">
+            <span id="interval"></span><span id="reading"></span>
+          </div>
           <div id="plot" role="slider" tabindex="0" aria-label="Inspect trend" aria-valuemin="0"></div>
-          <p id="gateway-note" class="muted" hidden>
+          <p id="gateway-note" class="nkzw-muted" hidden>
             CPU and memory cover the shared gateway and Admin process. Traffic and latency cover Admin only.
             Successful monitoring polls are excluded.
           </p>
         </section>
-        <section class="panel apps">
+        <section class="nkzw-panel apps">
           <div class="spread tablebar">
-            <div class="flex">
-              <h2>Applications</h2>
-              <span id="total"></span>
+            <div class="nkzw-row">
+              <h2 class="nkzw-heading">Applications</h2>
+              <span class="nkzw-badge" id="total"></span>
             </div>
-            <div class="controls">
-              <label class="search"
-                ><svg><use href="#find" /></svg
+            <div class="nkzw-row controls">
+              <div class="nkzw-search-input">
+                <svg><use href="#find" /></svg
                 ><input
                   id="search"
+                  class="nkzw-input"
                   type="search"
-                  placeholder="Search applications"
+                  placeholder="Search apps"
                   aria-label="Search apps or domains"
-              /></label>
-              <select id="status" aria-label="Filter by status">
+                />
+                <button
+                  id="clear-search"
+                  class="nkzw-button nkzw-search-clear"
+                  data-variant="quiet"
+                  data-icon-only
+                  aria-label="Clear search"
+                  hidden
+                >
+                  <svg><use href="#x" /></svg>
+                </button>
+              </div>
+              <select class="nkzw-input" id="status" aria-label="Filter by status">
                 <option value="">All statuses</option>
                 <option value="running">Running</option>
                 <option value="sleeping">Sleeping</option>
@@ -1328,39 +191,43 @@
               </select>
             </div>
           </div>
-          <table>
-            <thead>
-              <tr>
-                <th>Application</th>
-                <th>Status</th>
-                <th>Runtime</th>
-                <th data-sort="cpuPercent" title="100% equals one CPU core">
-                  <button>
-                    CPU<svg viewBox="0 0 16 16" aria-hidden="true">
-                      <path d="m4 6 4-4 4 4" />
-                      <path d="m4 10 4 4 4-4" />
-                    </svg>
-                  </button>
-                </th>
-                <th data-sort="rssKiB" title="Resident memory across app processes">
-                  <button>
-                    Memory (RSS)<svg viewBox="0 0 16 16" aria-hidden="true">
-                      <path d="m4 6 4-4 4 4" />
-                      <path d="m4 10 4 4 4-4" />
-                    </svg>
-                  </button>
-                </th>
-                <th>Uptime</th>
-                <th>Requests</th>
-                <th>5xx</th>
-                <th title="Average time to response headers">Avg latency</th>
-                <th>WebSockets</th>
-                <th aria-label="Details"></th>
-              </tr>
-            </thead>
-            <tbody></tbody>
-          </table>
-          <p id="empty" hidden></p>
+          <div class="nkzw-table inventory">
+            <div>
+              <table aria-label="Deployed applications">
+                <thead>
+                  <tr>
+                    <th>Application</th>
+                    <th>Status</th>
+                    <th>Runtime</th>
+                    <th data-sort="cpuPercent" title="100% equals one CPU core">
+                      <button>
+                        CPU<svg viewBox="0 0 16 16" aria-hidden="true">
+                          <path d="m4 6 4-4 4 4" />
+                          <path d="m4 10 4 4 4-4" />
+                        </svg>
+                      </button>
+                    </th>
+                    <th data-sort="rssKiB" title="Resident memory across app processes">
+                      <button>
+                        Memory (RSS)<svg viewBox="0 0 16 16" aria-hidden="true">
+                          <path d="m4 6 4-4 4 4" />
+                          <path d="m4 10 4 4 4-4" />
+                        </svg>
+                      </button>
+                    </th>
+                    <th>Uptime</th>
+                    <th>Requests</th>
+                    <th>5xx</th>
+                    <th title="Average time to response headers">Avg latency</th>
+                    <th>WebSockets</th>
+                    <th aria-label="Details"></th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+          <p class="nkzw-empty" id="empty" hidden></p>
         </section>
         <footer>
           <span>Totals since gateway start<span id="read-only"> · Read-only</span></span
@@ -1368,42 +235,44 @@
         </footer>
       </div>
     </main>
-    <dialog id="details" aria-labelledby="app-name">
-      <section class="drawer">
-        <div class="spread">
-          <h2 id="app-name"></h2>
-          <button id="close" aria-label="Close details">
-            <svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6" /></svg>
-          </button>
-        </div>
+    <dialog id="details" class="nkzw-dialog" aria-labelledby="app-name">
+      <div class="nkzw-dialog-header">
+        <h2 id="app-name"></h2>
+        <button class="nkzw-button" data-variant="quiet" data-icon-only id="close" aria-label="Close details">
+          <svg><use href="#x" /></svg>
+        </button>
+      </div>
+      <section class="nkzw-dialog-content drawer">
         <a id="external" rel="noopener noreferrer" target="_blank"
           ><span></span><svg><use href="#out" /></svg
         ></a>
         <div class="spread">
-          <div id="state" class="status"></div>
-          <span id="mode" class="muted"></span>
+          <div id="state" class="nkzw-badge"></div>
+          <span id="mode" class="nkzw-muted"></span>
         </div>
         <p id="reason"></p>
-        <button id="view-trends">
+        <button class="nkzw-button" id="view-trends">
           <svg><use href="#pulse" /></svg>View trends
         </button>
         <section id="resources" aria-labelledby="resources-title">
           <div class="spread">
             <h3 id="resources-title">Resources</h3>
-            <span id="sample" class="muted"></span>
+            <span id="sample" class="nkzw-muted"></span>
           </div>
-          <table id="resource-table" aria-labelledby="resources-title" hidden>
-            <thead>
-              <tr>
-                <th scope="col">Component</th>
-                <th scope="col">Processes</th>
-                <th scope="col">CPU</th>
-                <th scope="col">RSS</th>
-              </tr>
-            </thead>
-            <tbody></tbody>
-          </table>
-          <p id="resource-note" class="muted" hidden>
+          <div class="nkzw-table resource-grid">
+            <table id="resource-table" aria-labelledby="resources-title" hidden>
+              <thead>
+                <tr>
+                  <th scope="col">Component</th>
+                  <th scope="col">Processes</th>
+                  <th scope="col">CPU</th>
+                  <th scope="col">RSS</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <p id="resource-note" class="nkzw-muted" hidden>
             100% CPU equals one core. RSS sums resident memory across processes, including child processes and
             self-tests. Shared memory may be counted more than once.
           </p>
@@ -1412,72 +281,90 @@
         <section id="services" aria-labelledby="services-title" hidden>
           <div class="spread">
             <h3 id="services-title">Local services</h3>
-            <span class="muted" id="service-count"></span>
+            <span class="nkzw-muted" id="service-count"></span>
           </div>
           <div id="service-list"></div>
         </section>
         <div class="spread">
           <h3>Worker logs</h3>
-          <span class="muted">Last 50 lines</span>
+          <span class="nkzw-muted">Last 50 lines</span>
         </div>
         <pre id="logs" tabindex="0"></pre>
-        <p class="muted">Includes workerd output and messages logged by the application.</p>
+        <p class="nkzw-muted">Includes workerd output and messages logged by the application.</p>
       </section>
     </dialog>
-    <dialog id="upload" aria-labelledby="deploy-title">
-      <div class="spread">
+    <dialog id="upload" class="nkzw-dialog" aria-labelledby="deploy-title">
+      <div class="nkzw-dialog-header">
         <h2 id="deploy-title">Deploy an application</h2>
-        <button id="dismiss" aria-label="Close deployment">
-          <svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6" /></svg>
+        <button
+          class="nkzw-button"
+          data-variant="quiet"
+          data-icon-only
+          id="dismiss"
+          aria-label="Close deployment"
+        >
+          <svg><use href="#x" /></svg>
         </button>
       </div>
-      <p class="muted">
-        Choose a trusted <code>.myflare</code> package created with the
-        <strong>myflare-deploy</strong> skill’s <code>pack</code> command. Maximum
-        <span id="deploy-limit"></span>.
-      </p>
-      <input id="package" type="file" accept=".myflare" aria-label="Release package" />
-      <section id="review" hidden>
-        <dl>
-          <div>
-            <dt>Application</dt>
-            <dd id="deploy-app"></dd>
-          </div>
-          <div>
-            <dt>Hostname</dt>
-            <dd id="deploy-host"></dd>
-          </div>
-          <div>
-            <dt>Package size</dt>
-            <dd id="deploy-bytes"></dd>
-          </div>
-          <div>
-            <dt>D1 migrations</dt>
-            <dd id="deploy-count"></dd>
-          </div>
-          <div id="deploy-files">
-            <dt>Migration files</dt>
-            <dd></dd>
-          </div>
-          <div id="deploy-services" hidden>
-            <dt>Local services</dt>
-            <dd></dd>
-          </div>
-          <div>
-            <dt>SHA-256</dt>
-            <dd id="digest"></dd>
-          </div>
-        </dl>
-        <p id="migration-warning" class="muted">
-          Pending SQL runs before startup. Rolling back the code keeps committed database changes.
+      <div class="nkzw-dialog-content">
+        <p class="nkzw-muted">
+          Choose a trusted <code>.myflare</code> package created with the
+          <strong>myflare-deploy</strong> skill’s <code>pack</code> command. Maximum
+          <span id="deploy-limit"></span>.
         </p>
-        <p id="service-warning" hidden></p>
-        <label id="replace-release"><input id="confirm" type="checkbox" /><span></span></label>
-      </section>
-      <div id="deploy-result" role="status" aria-live="polite" hidden></div>
-      <div class="flex" id="deploy-actions">
-        <button class="control" id="cancel-deploy">Cancel</button>
-        <button class="control primary" id="publish" disabled>Deploy</button>
+        <div class="nkzw-file-picker">
+          <span class="nkzw-file-icon"
+            ><svg><use href="#upload-icon" /></svg
+          ></span>
+          <strong id="filename">Select a .myflare package</strong>
+          <label class="nkzw-button nkzw-file-trigger"
+            >Choose file<input id="package" type="file" accept=".myflare" aria-label="Release package"
+          /></label>
+        </div>
+        <section id="review" hidden>
+          <dl>
+            <div>
+              <dt>Application</dt>
+              <dd id="deploy-app"></dd>
+            </div>
+            <div>
+              <dt>Hostname</dt>
+              <dd id="deploy-host"></dd>
+            </div>
+            <div>
+              <dt>Package size</dt>
+              <dd id="deploy-bytes"></dd>
+            </div>
+            <div>
+              <dt>D1 migrations</dt>
+              <dd id="deploy-count"></dd>
+            </div>
+            <div id="deploy-files">
+              <dt>Migration files</dt>
+              <dd></dd>
+            </div>
+            <div id="deploy-services" hidden>
+              <dt>Local services</dt>
+              <dd></dd>
+            </div>
+            <div>
+              <dt>SHA-256</dt>
+              <dd id="digest"></dd>
+            </div>
+          </dl>
+          <p id="migration-warning" class="nkzw-muted">
+            Pending SQL runs before startup. Rolling back the code keeps committed database changes.
+          </p>
+          <p id="service-warning" hidden></p>
+          <label class="nkzw-checkbox" id="replace-release"
+            ><input id="confirm" type="checkbox" /><span></span
+          ></label>
+        </section>
+        <div id="deploy-result" role="status" aria-live="polite" hidden></div>
+      </div>
+      <div class="nkzw-dialog-footer" id="deploy-actions">
+        <button class="nkzw-button" id="cancel-deploy">Cancel</button>
+        <button class="nkzw-button" data-variant="primary" id="publish" disabled>Deploy</button>
       </div>
     </dialog>
     <script type="module">
