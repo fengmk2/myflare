@@ -11,12 +11,23 @@ const statusLabel = element<HTMLElement>('.status');
 const button = element<HTMLButtonElement>('button');
 const error = element<HTMLElement>('.error');
 let busy = false;
+let live = false;
 let latest = -1;
 let socket: WebSocket | undefined;
 let retry: number | undefined;
 let retryDelay = 1000;
 let heartbeat: number | undefined;
 let deadline: number | undefined;
+
+function setStatus(label: 'Connecting' | 'Polling' | 'Live' | 'Offline') {
+  live = label === 'Live';
+  statusLabel.textContent = label;
+  if (label === 'Live' || label === 'Offline') {
+    statusLabel.dataset.tone = label === 'Live' ? 'success' : 'danger';
+  } else {
+    delete statusLabel.dataset.tone;
+  }
+}
 
 function showCount(data: unknown) {
   if (!data || typeof data !== 'object' || !('count' in data) || typeof data.count !== 'number') {
@@ -57,15 +68,13 @@ async function update(method: 'GET' | 'POST') {
       throw new Error();
     }
     showCount(await response.json());
-    if (!statusLabel.classList.contains('live')) {
-      statusLabel.textContent = 'Polling';
-      statusLabel.className = 'status';
+    if (!live) {
+      setStatus('Polling');
     }
     error.textContent = '';
   } catch {
-    if (!statusLabel.classList.contains('live')) {
-      statusLabel.textContent = 'Offline';
-      statusLabel.className = 'status offline';
+    if (!live) {
+      setStatus('Offline');
     }
     error.textContent =
       method === 'POST'
@@ -84,8 +93,7 @@ function disconnect() {
   const old = socket;
   socket = undefined;
   old?.close();
-  statusLabel.className = 'status';
-  statusLabel.textContent = 'Connecting';
+  setStatus('Connecting');
 }
 
 function connect() {
@@ -93,8 +101,7 @@ function connect() {
     return;
   }
   if (!navigator.onLine) {
-    statusLabel.textContent = 'Offline';
-    statusLabel.className = 'status offline';
+    setStatus('Offline');
     return;
   }
   clearTimeout(retry);
@@ -121,8 +128,7 @@ function connect() {
       if (typeof event.data === 'string') {
         showCount(JSON.parse(event.data));
       }
-      statusLabel.textContent = 'Live';
-      statusLabel.className = 'status live';
+      setStatus('Live');
       error.textContent = '';
       button.disabled = busy;
       retryDelay = 1000;
@@ -143,15 +149,14 @@ button.addEventListener('click', () => {
   void update('POST');
 });
 setInterval(() => {
-  if (!document.hidden && !statusLabel.classList.contains('live')) {
+  if (!document.hidden && !live) {
     void update('GET');
   }
 }, 10_000);
 window.addEventListener('online', connect);
 window.addEventListener('offline', () => {
   disconnect();
-  statusLabel.textContent = 'Offline';
-  statusLabel.className = 'status offline';
+  setStatus('Offline');
 });
 window.addEventListener('pagehide', disconnect);
 window.addEventListener('pageshow', connect);

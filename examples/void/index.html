@@ -1,74 +1,102 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-nkzw="auto" data-nkzw-accent="orange" data-nkzw-shape="default">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#f7f8fc" />
+    <meta name="color-scheme" content="light dark" />
     <title>Void Compatibility Lab · Myflare</title>
     <link rel="icon" href="/mark.svg" />
     <script type="module" src="/src/app.ts"></script>
   </head>
   <body>
     <header>
-      <div class="wrap bar">
-        <div class="brand">
-          <img src="/mark.svg" width="28" height="28" alt="" />Void<span>×</span><i class="sun"></i>Myflare
+      <div class="nkzw-page nkzw-row nkzw-between bar">
+        <div class="nkzw-row brand">
+          <img src="/mark.svg" width="28" height="28" alt="" />Void<span>×</span
+          ><img src="/myflare.svg" width="26" height="26" alt="" />Myflare
         </div>
-        <div class="tools">
-          <button type="button" id="about">What’s supported</button>
-          <a href="https://github.com/fengmk2/myflare/tree/main/examples/void" target="_blank" rel="noopener"
+        <div class="nkzw-row tools">
+          <button class="nkzw-button" type="button" id="about" data-variant="quiet">What’s supported</button>
+          <a
+            class="nkzw-button"
+            href="https://github.com/fengmk2/myflare/tree/main/examples/void"
+            target="_blank"
+            rel="noopener"
             >GitHub</a
           >
         </div>
       </div>
     </header>
-    <main class="wrap">
-      <section class="hero">
-        <h1>Void Compatibility Lab</h1>
-        <p>Test Void features live on a self-hosted Myflare instance.</p>
-        <div class="run">
-          <button id="all" disabled>Run all</button>
+    <main class="nkzw-page">
+      <section class="nkzw-panel nkzw-stack hero" data-nkzw="dark">
+        <div>
+          <h1 class="nkzw-title">Void Compatibility Lab</h1>
+          <p class="nkzw-muted">Test Void features live on a self-hosted Myflare instance.</p>
+        </div>
+        <div class="nkzw-row run">
+          <button class="nkzw-button" id="all" data-variant="primary" data-size="large" disabled>
+            Run all
+          </button>
           <span id="stats" role="status"></span>
         </div>
       </section>
       <div class="workspace">
-        <aside class="panel">
-          <div class="modes" role="group" aria-label="Compatibility">
-            <button id="tests-mode" aria-pressed="true">Tests <span id="count"></span></button>
-            <button id="unsupported-mode" aria-pressed="false">
+        <aside class="nkzw-panel">
+          <div class="nkzw-segments modes" role="group" aria-label="Compatibility">
+            <button class="nkzw-button" id="tests-mode" aria-pressed="true">
+              Tests <span id="count"></span>
+            </button>
+            <button class="nkzw-button" id="unsupported-mode" aria-pressed="false">
               Unsupported <span id="unsupported-count"></span>
             </button>
           </div>
           <nav id="tests-list" aria-label="Tests"></nav>
-          <select id="picker" aria-label="Choose a test"></select>
+          <span class="nkzw-select" data-variant="outline" id="test-select">
+            <select id="picker" aria-label="Choose a test"></select>
+          </span>
           <nav id="unsupported-list" aria-label="Unsupported features" hidden></nav>
-          <select id="unsupported-picker" aria-label="Choose an unsupported feature" hidden></select>
+          <span class="nkzw-select" data-variant="outline" id="feature-select" hidden>
+            <select id="unsupported-picker" aria-label="Choose an unsupported feature"></select>
+          </span>
         </aside>
-        <article id="test-panel" class="panel">
-          <div class="heading">
+        <article id="test-panel" class="nkzw-panel">
+          <div class="nkzw-row heading">
             <div id="symbol"></div>
-            <h2></h2>
-            <a id="source" target="_blank" rel="noopener">View source</a>
+            <h2 class="nkzw-heading"></h2>
+            <a class="nkzw-button" data-variant="quiet" id="source" target="_blank" rel="noopener"
+              >View source</a
+            >
           </div>
           <p id="description"></p>
-          <p id="service-note" hidden></p>
+          <p class="nkzw-note" data-tone="neutral" id="service-note" hidden></p>
           <form>
-            <div class="request">
-              <div class="address"><b id="method"></b><code id="path"></code></div>
-              <button type="submit" id="send">Send request</button>
+            <div class="nkzw-row request">
+              <div class="nkzw-row address">
+                <b class="nkzw-badge" id="method"></b><code id="path"></code>
+              </div>
+              <button class="nkzw-button" type="submit" id="send" data-variant="primary" data-size="large">
+                Send request
+              </button>
             </div>
             <div id="fields"></div>
           </form>
           <section class="response" aria-label="Result">
-            <div class="tabbar">
-              <div class="tabs">
-                <button data-tab="body">Body</button>
-                <button data-tab="headers">Headers</button>
-                <button data-tab="snippet">Code example</button>
+            <div class="nkzw-row nkzw-between tabbar">
+              <div class="nkzw-segments tabs" role="group" aria-label="Response view">
+                <button class="nkzw-button" data-tab="body">Body</button>
+                <button class="nkzw-button" data-tab="headers">Headers</button>
+                <button class="nkzw-button" data-tab="snippet">Code example</button>
               </div>
-              <div class="metadata">
-                <span id="status" role="status"></span><span id="elapsed"></span>
-                <button id="copy" aria-label="Copy to clipboard" title="Copy to clipboard"></button>
+              <div class="nkzw-row metadata">
+                <span class="nkzw-badge" id="status" role="status"></span><span id="elapsed"></span>
+                <button
+                  class="nkzw-button"
+                  id="copy"
+                  data-variant="quiet"
+                  data-icon-only
+                  aria-label="Copy to clipboard"
+                  title="Copy to clipboard"
+                ></button>
               </div>
             </div>
             <pre id="output" tabindex="0"></pre>
@@ -76,25 +104,31 @@
           <div id="details"></div>
           <iframe title="Rendered HTML preview" sandbox hidden></iframe>
         </article>
-        <article id="feature-panel" class="panel" aria-labelledby="feature-title" hidden>
-          <span class="unsupported-badge">Not supported</span>
-          <h2 id="feature-title"></h2>
+        <article id="feature-panel" class="nkzw-panel" aria-labelledby="feature-title" hidden>
+          <span class="nkzw-badge unsupported-badge">Not supported</span>
+          <h2 class="nkzw-heading" id="feature-title"></h2>
           <p id="reason"></p>
-          <section id="alternative">
+          <section class="nkzw-note nkzw-stack" data-tone="neutral" id="alternative">
             <h3>Alternative</h3>
             <p></p>
           </section>
-          <div class="feature-links">
-            <button id="back">Back to tests</button>
-            <a id="docs" target="_blank" rel="noopener">Read documentation</a>
+          <div class="nkzw-row feature-links">
+            <button class="nkzw-button" id="back">Back to tests</button>
+            <a class="nkzw-button" id="docs" target="_blank" rel="noopener">Read documentation</a>
           </div>
         </article>
       </div>
     </main>
-    <dialog aria-labelledby="scope">
-      <div class="heading">
-        <h2 id="scope">What’s supported</h2>
-        <button id="close" aria-label="Close"></button>
+    <dialog class="nkzw-dialog" aria-labelledby="scope">
+      <div class="nkzw-row heading">
+        <h2 class="nkzw-heading" id="scope">What’s supported</h2>
+        <button
+          class="nkzw-button"
+          id="close"
+          data-variant="quiet"
+          data-icon-only
+          aria-label="Close"
+        ></button>
       </div>
       <p>
         This demo runs on a self-hosted workerd instance. We built it with Void 1.14’s Cloudflare target and
@@ -117,8 +151,12 @@
       </p>
       <h3>Current limits</h3>
       <p>Browse the remaining gaps for details and available alternatives.</p>
-      <button id="browse">Browse unsupported features</button>
-      <a href="https://void.cloud/guide/deployment" target="_blank" rel="noopener">Void deployment guide ↗</a>
+      <div class="nkzw-row">
+        <button class="nkzw-button" id="browse">Browse unsupported features</button>
+        <a href="https://void.cloud/guide/deployment" target="_blank" rel="noopener"
+          >Void deployment guide ↗</a
+        >
+      </div>
     </dialog>
   </body>
 </html>

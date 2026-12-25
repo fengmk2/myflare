@@ -6,6 +6,40 @@ function requiredElement(selector: string) {
   return element;
 }
 
+const appearance = requiredElement('.appearance');
+const themeButtons = appearance.querySelectorAll<HTMLButtonElement>('[data-theme]');
+const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
+
+function setTheme(theme = 'auto') {
+  document.documentElement.dataset.nkzw = theme;
+  for (const button of themeButtons) {
+    button.setAttribute('aria-pressed', String(button.dataset.theme === theme));
+  }
+  if (themeColor) {
+    themeColor.content = getComputedStyle(document.documentElement).backgroundColor;
+  }
+}
+
+for (const button of themeButtons) {
+  button.addEventListener('click', () => {
+    setTheme(button.dataset.theme);
+    try {
+      localStorage.setItem('myflare-theme', button.dataset.theme ?? 'auto');
+    } catch {
+      // Keep the selection for this page when browser storage is unavailable.
+    }
+  });
+}
+window.addEventListener('storage', ({ key, newValue }) => {
+  if (key === 'myflare-theme' || key === null) {
+    setTheme(newValue === 'dark' || newValue === 'light' ? newValue : 'auto');
+  }
+});
+systemDark.addEventListener('change', () => setTheme(document.documentElement.dataset.nkzw));
+setTheme(document.documentElement.dataset.nkzw);
+appearance.hidden = false;
+
 const diagram = requiredElement('.diagram');
 const motion = requiredElement('#motion');
 motion.hidden = false;
@@ -27,6 +61,9 @@ const nav = requiredElement('#nav');
 function setMenu(open: boolean) {
   nav.classList.toggle('open', open);
   menu.setAttribute('aria-expanded', String(open));
+  if (open && menu.matches(':focus-visible')) {
+    nav.querySelector('a')?.focus();
+  }
 }
 
 menu.addEventListener('click', () => setMenu(!nav.classList.contains('open')));
@@ -42,6 +79,8 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
+window.matchMedia('(max-width: 760px)').addEventListener('change', () => setMenu(false));
+
 const action = requiredElement('#action');
 const deploy = requiredElement('#deploy');
 const tabs = document.querySelectorAll<HTMLButtonElement>('[data-app]');
@@ -49,15 +88,12 @@ const examples = new Map<string, [string, string]>([
   ['worker', [action.textContent, deploy.textContent]],
   [
     'void',
-    [
-      '02 \u00a0 Build and deploy your Void app',
-      'pnpm run build\nmyflare deploy . --void --host demo.localhost',
-    ],
+    ['Build and deploy your Void app', 'pnpm run build\nmyflare deploy . --void --host demo.localhost'],
   ],
   [
     'static',
     [
-      '02 \u00a0 Deploy this site with Git and Vite+',
+      'Deploy this site with Git and Vite+',
       [
         'git clone --depth 1 https://github.com/fengmk2/myflare.git &&',
         'cd myflare && vp install && vp build &&',
@@ -81,7 +117,7 @@ for (const tab of tabs) {
   });
 }
 
-const toast = requiredElement('.toast');
+const toast = requiredElement('.nkzw-notification');
 let resetToast: number | undefined;
 const resetIcons = new WeakMap<HTMLButtonElement, number>();
 
@@ -119,6 +155,7 @@ async function copyCommand(button: HTMLButtonElement) {
     );
   }
   window.clearTimeout(resetToast);
+  toast.dataset.tone = success ? 'success' : 'danger';
   toast.textContent = success ? 'Copied to clipboard' : 'Copy failed. Select the command to copy it.';
   resetToast = window.setTimeout(() => {
     toast.textContent = '';

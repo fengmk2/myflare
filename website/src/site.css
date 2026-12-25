@@ -1,0 +1,767 @@
+@import '@nkzw/design/apollo.css';
+@import '@nkzw/design/cards.css';
+
+@font-face {
+  font-family: Inter;
+  src: url(/fonts/inter.woff2) format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+body,
+h1,
+h2,
+h3,
+p,
+pre {
+  margin: 0;
+}
+body {
+  font-size: 16px;
+}
+[hidden],
+.symbols,
+.nkzw-notification:empty {
+  display: none;
+}
+a {
+  text-decoration: none;
+}
+:focus-visible {
+  outline: 2px solid var(--nkzw-focus);
+  outline-offset: 3px;
+}
+p {
+  color: var(--nkzw-muted);
+  line-height: 1.55;
+  letter-spacing: -0.014em;
+  text-wrap: pretty;
+}
+svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  stroke: currentColor;
+  stroke-width: 1.85;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+.nkzw-page {
+  --nkzw-page-width: 1184px;
+  --nkzw-gutter: clamp(20px, 5vw, 64px);
+}
+.nkzw-badge {
+  --nkzw-badge-ink: var(--nkzw-accent);
+  padding: 5px 10px;
+}
+.nkzw-badge svg {
+  width: 16px;
+  height: 16px;
+}
+.nkzw-title {
+  font-size: clamp(32px, 3.6vw, 46px);
+  letter-spacing: -0.05em;
+  margin: 14px 0 28px;
+}
+header {
+  border-bottom: 1px solid var(--nkzw-border);
+  background: var(--nkzw-surface);
+}
+.bar {
+  padding-block: 16px;
+  flex-wrap: nowrap;
+}
+.brand {
+  color: var(--nkzw-text);
+  font-size: 24px;
+  letter-spacing: -0.05em;
+  font-weight: 730;
+  flex-wrap: nowrap;
+}
+.brand img {
+  width: 32px;
+  height: 32px;
+}
+nav {
+  gap: clamp(20px, 3vw, 40px);
+}
+nav a,
+.bottom a:not(.brand) {
+  color: inherit;
+  font-weight: 520;
+  font-size: 14px;
+  letter-spacing: -0.012em;
+}
+nav a {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  padding-block: 8px;
+}
+nav a:hover,
+.bottom a:hover {
+  color: var(--nkzw-accent);
+}
+nav svg,
+.doc svg,
+.local svg {
+  width: 16px;
+  height: 16px;
+}
+.right {
+  flex-wrap: nowrap;
+  gap: 12px;
+}
+.appearance {
+  --nkzw-height: 40px;
+}
+.appearance .nkzw-button {
+  width: 34px;
+}
+.appearance [aria-pressed='true'] {
+  color: var(--nkzw-accent);
+}
+#menu[aria-expanded='true'] .bars,
+#menu[aria-expanded='false'] .cross,
+#menu {
+  display: none;
+}
+
+.intro {
+  overflow: clip;
+}
+.hero {
+  display: grid;
+  grid-template-columns: 51% 49%;
+  align-items: center;
+  padding-block: clamp(44px, 4.8vw, 68px);
+}
+.pitch {
+  position: relative;
+  z-index: 1;
+}
+h1 {
+  margin: 20px 0 22px -0.045em;
+  font-size: clamp(48px, 5.6vw, 78px);
+  line-height: 1.035;
+  letter-spacing: -0.055em;
+  word-spacing: 0.035em;
+  font-weight: 710;
+}
+em {
+  font-style: normal;
+  color: light-dark(color-mix(in srgb, #ff551c 72%, var(--nkzw-accent-fill)), var(--nkzw-accent-fill));
+}
+.pitch p {
+  max-width: min(26em, 94%);
+  font-size: clamp(17px, 1.4vw, 20px);
+  letter-spacing: -0.022em;
+  line-height: 1.5;
+}
+.pitch p a {
+  color: var(--nkzw-text);
+  text-decoration: underline;
+  text-decoration-color: var(--nkzw-border);
+  text-underline-offset: 4px;
+}
+.pitch p a:hover,
+.local:hover,
+.doc:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--nkzw-accent);
+  text-underline-offset: 4px;
+}
+.actions {
+  gap: 12px;
+  margin-top: 32px;
+}
+.actions .nkzw-button {
+  --nkzw-height: 48px;
+  --nkzw-base-radius: 20px;
+  white-space: nowrap;
+}
+.start {
+  background: light-dark(color-mix(in srgb, var(--nkzw-accent-fill) 92%, black), var(--nkzw-accent-fill));
+  color: light-dark(white, var(--nkzw-on-primary));
+  font-size: 16px;
+  padding-inline: 20px;
+  gap: 12px;
+  letter-spacing: -0.02em;
+}
+.start svg {
+  stroke-width: 2.2;
+}
+.install {
+  font: 400 14px/1.4 var(--nkzw-mono);
+  padding-inline: 16px;
+  background: var(--nkzw-surface);
+  gap: 8px;
+}
+.install span {
+  color: var(--nkzw-accent);
+}
+.install svg {
+  margin-left: 8px;
+  color: var(--nkzw-muted);
+}
+.diagram {
+  position: relative;
+  width: 102%;
+  isolation: isolate;
+}
+.diagram::before {
+  position: absolute;
+  z-index: -1;
+  content: '';
+  inset: -18% -25%;
+  background: radial-gradient(
+      circle,
+      color-mix(in srgb, var(--nkzw-text) 20%, transparent) 1px,
+      transparent 1.25px
+    )
+    center / 18px 18px;
+  mask-image: radial-gradient(ellipse, black 24%, transparent 72%);
+}
+.diagram > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  stroke: none;
+}
+#motion {
+  --nkzw-height: 36px;
+  display: none;
+  position: absolute;
+  left: 5%;
+  bottom: 4%;
+  place-items: center;
+  color: var(--nkzw-muted);
+  background: var(--nkzw-surface);
+}
+#motion svg {
+  stroke-width: 2.5;
+}
+#motion .play {
+  fill: currentColor;
+  stroke: none;
+}
+#motion .play,
+.paused #motion .pause {
+  display: none;
+}
+.paused #motion .play {
+  display: block;
+}
+
+.features {
+  scroll-margin-top: 24px;
+}
+.trio {
+  --space: clamp(20px, 2.5vw, 36px);
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  padding: var(--space) 0;
+}
+.trio article {
+  padding-inline: var(--space);
+}
+.trio article + article {
+  border-left: 1px solid var(--nkzw-border);
+}
+.trio .nkzw-row {
+  flex-wrap: nowrap;
+  gap: 12px;
+}
+.trio svg {
+  width: 28px;
+  height: 28px;
+  color: var(--nkzw-accent-fill);
+}
+.trio h2 {
+  font-size: clamp(17px, 1.55vw, 20px);
+}
+.trio p {
+  margin-top: 12px;
+  font-size: 15px;
+}
+
+.sleep {
+  padding-block: 16px 0;
+  font-size: 14px;
+}
+.sleep summary {
+  cursor: pointer;
+  width: fit-content;
+  font-weight: 560;
+  color: var(--nkzw-accent);
+}
+.sleep p {
+  max-width: 86ch;
+  margin-top: 8px;
+}
+.sleep a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.demos,
+.guide {
+  padding-block: clamp(60px, 6.4vw, 92px);
+}
+.links {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  --nkzw-card-padding: clamp(20px, 2vw, 28px);
+}
+.nkzw-project-card {
+  gap: 14px;
+}
+.app-icon {
+  width: 40px;
+  height: 40px;
+  padding: 9px;
+  border-radius: var(--nkzw-radius);
+  background: var(--nkzw-selected);
+  color: var(--nkzw-accent);
+}
+.nkzw-card-description {
+  max-width: 48ch;
+}
+
+.quick {
+  background: var(--nkzw-subtle);
+  border-block: 1px solid var(--nkzw-border);
+}
+.guide {
+  display: grid;
+  grid-template-columns: 40% minmax(0, 54%);
+  justify-content: space-between;
+  align-items: center;
+}
+.guide .nkzw-title {
+  margin-bottom: 20px;
+}
+.guide p {
+  font-size: 18px;
+  max-width: 38ch;
+}
+.doc,
+.local {
+  width: fit-content;
+  gap: 4px;
+}
+.doc {
+  margin-top: 24px;
+  font-weight: 600;
+}
+.terminal {
+  gap: 20px;
+  --nkzw-height: 40px;
+  --nkzw-size: 14px;
+}
+.nkzw-segments {
+  --nkzw-segment-max-width: none;
+}
+.snippet {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.snippet h3 {
+  margin-bottom: 8px;
+  font-size: 14px;
+  font-weight: 560;
+  line-height: 1.4;
+}
+.snippet .nkzw-button {
+  grid-area: 2 / 1;
+  place-self: start end;
+  margin: 6px;
+  z-index: 1;
+  --nkzw-height: 36px;
+  color: var(--nkzw-muted);
+}
+pre {
+  grid-area: 2 / 1;
+  padding: 12px 46px 12px 14px;
+  background: var(--nkzw-canvas);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.local {
+  font: 400 14px/1.4 var(--nkzw-mono);
+}
+.bottom {
+  color: var(--nkzw-muted);
+  gap: 24px;
+  padding-block: 32px;
+}
+.bottom .brand {
+  font-size: 20px;
+  margin-right: auto;
+}
+.bottom .brand img {
+  width: 26px;
+  height: 26px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #motion:not([hidden]) {
+    display: grid;
+  }
+  .diagram.moving:not(.paused) {
+    --motion-state: running;
+  }
+  .diagram :is(.processor, .chip-shadow, .socket-light, .packet, .signals path, .activity rect) {
+    animation-duration: 4.8s;
+    animation-iteration-count: infinite;
+    animation-play-state: var(--motion-state, paused);
+  }
+  .diagram .processor,
+  .diagram .chip-shadow {
+    animation-timing-function: ease-in-out;
+  }
+  .diagram .processor {
+    animation-name: hover-chip;
+  }
+  .diagram .chip-shadow {
+    animation-name: socket-shadow;
+  }
+  .diagram .socket-light {
+    animation-name: receive;
+  }
+  .diagram .packet {
+    animation-name: transmit;
+    animation-timing-function: linear;
+    stroke-dasharray: 6 110;
+  }
+  .diagram .signals {
+    opacity: 1;
+  }
+  .diagram .signals path {
+    animation-name: uplink;
+    animation-timing-function: linear;
+    stroke-dasharray: 3 110;
+    opacity: 0;
+  }
+  .diagram .activity rect {
+    animation-name: activity;
+  }
+  .diagram :is(.signals, .activity) > :nth-child(2) {
+    animation-delay: 120ms;
+  }
+  .diagram :is(.signals, .activity) > :nth-child(3) {
+    animation-delay: 240ms;
+  }
+  .diagram .activity rect:nth-child(4) {
+    animation-delay: 360ms;
+  }
+  @keyframes hover-chip {
+    0%,
+    100% {
+      transform: translateY(9px);
+    }
+    50% {
+      transform: translateY(-10px);
+    }
+  }
+  @keyframes socket-shadow {
+    0%,
+    100% {
+      opacity: 0.64;
+    }
+    50% {
+      opacity: 0.28;
+    }
+  }
+  @keyframes transmit {
+    0% {
+      stroke-dashoffset: 8;
+      opacity: 0;
+    }
+    5%,
+    30% {
+      opacity: 1;
+    }
+    35%,
+    100% {
+      stroke-dashoffset: -102;
+      opacity: 0;
+    }
+  }
+  @keyframes activity {
+    30%,
+    64% {
+      fill: #51524b;
+    }
+    34%,
+    54% {
+      fill: #ffb947;
+    }
+  }
+  @keyframes receive {
+    32%,
+    73% {
+      opacity: 0;
+    }
+    45% {
+      opacity: 0.72;
+    }
+  }
+  @keyframes uplink {
+    0%,
+    36% {
+      stroke-dashoffset: 7;
+      opacity: 0;
+    }
+    39%,
+    51% {
+      opacity: 1;
+    }
+    56%,
+    100% {
+      stroke-dashoffset: -101;
+      opacity: 0;
+    }
+  }
+  html {
+    scroll-behavior: smooth;
+  }
+  .start svg {
+    transition: transform var(--nkzw-duration-press) var(--nkzw-ease);
+  }
+  .start:hover svg {
+    transform: translateX(3px);
+  }
+}
+
+@media (max-width: 1000px) {
+  .hero {
+    grid-template-columns: 53% 47%;
+  }
+  .actions {
+    gap: 8px;
+    margin-top: 24px;
+  }
+  .start {
+    padding-inline: 14px;
+    gap: 8px;
+    font-size: 15px;
+  }
+  .install {
+    font-size: 13px;
+    padding-inline: 12px;
+  }
+  .install svg {
+    margin: 0;
+  }
+  .trio .nkzw-row {
+    flex-direction: column;
+    align-items: start;
+  }
+  .guide {
+    grid-template-columns: 39% minmax(0, 57%);
+  }
+}
+@media (max-width: 900px) {
+  .github span {
+    display: none;
+  }
+  .github {
+    width: 40px;
+    padding: 0;
+  }
+  nav {
+    gap: 16px;
+  }
+}
+@media (max-width: 860px) {
+  .actions {
+    flex-direction: column;
+    align-items: start;
+  }
+  .guide {
+    grid-template-columns: 1fr;
+    gap: 32px;
+  }
+  .guide p {
+    max-width: 55ch;
+  }
+  .trio article {
+    padding-inline: 16px;
+  }
+}
+@media (max-width: 760px) {
+  .nkzw-page {
+    --nkzw-page-width: 540px;
+  }
+  .bar {
+    padding-block: 12px;
+  }
+  .brand {
+    font-size: 21px;
+    gap: 6px;
+  }
+  .brand img {
+    width: 28px;
+    height: 28px;
+  }
+  #menu {
+    display: flex;
+    --nkzw-height: 40px;
+  }
+  #menu svg {
+    width: 22px;
+    height: 22px;
+  }
+  .right {
+    gap: 4px;
+  }
+
+  .bar {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 8px;
+  }
+  nav {
+    display: none;
+    grid-column: 1/-1;
+    grid-row: 2;
+    border-top: 1px solid var(--nkzw-border);
+    padding-top: 8px;
+  }
+  nav.open {
+    display: block;
+  }
+  nav a {
+    padding: 10px 8px;
+    font-size: 16px;
+    border-radius: var(--nkzw-radius);
+  }
+  nav a:hover,
+  nav a:focus-visible {
+    background: var(--nkzw-hover);
+  }
+  .hero {
+    grid-template-columns: 100%;
+    padding-block: 44px 28px;
+  }
+  h1 {
+    font-size: min(11.6vw, 66px);
+    margin-block: 18px;
+    line-height: 1.06;
+  }
+  .pitch p {
+    max-width: none;
+  }
+  .actions {
+    flex-direction: row;
+    align-items: center;
+  }
+  .diagram {
+    max-width: 440px;
+    width: 100%;
+    margin: 20px auto 0;
+  }
+  .trio,
+  .links {
+    grid-template-columns: 1fr;
+  }
+  .trio {
+    padding: 0 20px;
+  }
+  .trio article {
+    padding: 22px 0;
+  }
+  .trio .nkzw-row {
+    flex-direction: row;
+    align-items: center;
+  }
+  .trio article + article {
+    border-left: none;
+    border-top: 1px solid var(--nkzw-border);
+  }
+  .trio h2 {
+    font-size: 18px;
+  }
+  .trio p {
+    margin-top: 8px;
+  }
+  .nkzw-title {
+    margin-bottom: 22px;
+  }
+  .links {
+    gap: 12px;
+  }
+  .nkzw-card-title {
+    font-size: 17px;
+  }
+  .nkzw-card-description {
+    font-size: 15px;
+  }
+  .guide p {
+    font-size: 16px;
+  }
+  .bottom {
+    gap: 16px;
+  }
+  .bottom .brand {
+    width: 100%;
+  }
+}
+@media (max-width: 470px) {
+  .actions .nkzw-button {
+    width: 100%;
+    font-size: 16px;
+    gap: 10px;
+  }
+  .actions .install {
+    font-size: 14px;
+  }
+  .terminal {
+    --nkzw-size: 13px;
+    gap: 16px;
+  }
+  .nkzw-segments > .nkzw-button {
+    padding-inline: 4px;
+    min-width: 0;
+  }
+  .snippet pre,
+  .local {
+    font-size: 12px;
+  }
+  .bottom {
+    gap: 12px;
+  }
+  .bottom a:not(.brand) {
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 380px) {
+  .bar {
+    --nkzw-gutter: 12px;
+    gap: 4px;
+  }
+  .bar .brand {
+    font-size: 18px;
+    gap: 4px;
+  }
+  .bar .brand img {
+    width: 24px;
+    height: 24px;
+  }
+  .right {
+    gap: 2px;
+  }
+  .appearance .nkzw-button {
+    width: 30px;
+  }
+  .github,
+  #menu {
+    width: 36px;
+  }
+}

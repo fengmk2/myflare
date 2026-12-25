@@ -5,3 +5,6 @@ overrides:
 allowBuilds:
   esbuild: true
   workerd: true
+
+minimumReleaseAgeExclude:
+  - '@nkzw/design@1.0.2'

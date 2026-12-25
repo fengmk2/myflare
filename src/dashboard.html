@@ -36,6 +36,7 @@
         <circle cx="10" cy="10" r="6.5" />
         <path d="m15 15 6 6" />
       </symbol>
+      <symbol id="caret-down" viewBox="0 0 12 12"><path d="m1.5 4 4.5 4.5L10.5 4" /></symbol>
       <symbol id="arrow" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></symbol>
     </svg>
     <header>
@@ -123,17 +124,23 @@
           <div class="spread trend-bar">
             <div class="nkzw-row controls">
               <h2 class="nkzw-heading" id="trend-title">Trends</h2>
-              <select class="nkzw-input" id="trend-app" aria-label="Application for trends">
-                <option value="">All applications</option>
-                <option value="@gateway">Gateway + Admin</option>
-              </select>
-              <select class="nkzw-input" id="trend-metric" aria-label="Trend metric" hidden>
-                <option value="requests">Requests</option>
-                <option value="errors">Server errors (5xx)</option>
-                <option value="avgMs">Avg latency</option>
-                <option value="cpuPercent">CPU</option>
-                <option value="rssKiB">Memory (RSS)</option>
-              </select>
+              <span class="nkzw-select" data-variant="outline">
+                <select id="trend-app" aria-label="Application for trends">
+                  <option value="">All applications</option>
+                  <option value="@gateway">Gateway + Admin</option>
+                </select>
+                <svg aria-hidden="true"><use href="#caret-down" /></svg>
+              </span>
+              <span class="nkzw-select" data-variant="outline" id="trend-metric-control" hidden>
+                <select id="trend-metric" aria-label="Trend metric">
+                  <option value="requests">Requests</option>
+                  <option value="errors">Server errors (5xx)</option>
+                  <option value="avgMs">Avg latency</option>
+                  <option value="cpuPercent">CPU</option>
+                  <option value="rssKiB">Memory (RSS)</option>
+                </select>
+                <svg aria-hidden="true"><use href="#caret-down" /></svg>
+              </span>
             </div>
             <div class="nkzw-segments ranges" aria-label="Trend window" role="group">
               <button class="nkzw-button" data-range="5m">5m</button>
@@ -181,14 +188,17 @@
                   <svg><use href="#x" /></svg>
                 </button>
               </div>
-              <select class="nkzw-input" id="status" aria-label="Filter by status">
-                <option value="">All statuses</option>
-                <option value="running">Running</option>
-                <option value="sleeping">Sleeping</option>
-                <option value="starting">Starting</option>
-                <option value="stopping">Stopping</option>
-                <option value="stopped">Stopped</option>
-              </select>
+              <span class="nkzw-select" data-variant="outline">
+                <select id="status" aria-label="Filter by status">
+                  <option value="">All statuses</option>
+                  <option value="running">Running</option>
+                  <option value="sleeping">Sleeping</option>
+                  <option value="starting">Starting</option>
+                  <option value="stopping">Stopping</option>
+                  <option value="stopped">Stopped</option>
+                </select>
+                <svg aria-hidden="true"><use href="#caret-down" /></svg>
+              </span>
             </div>
           </div>
           <div class="nkzw-table inventory">

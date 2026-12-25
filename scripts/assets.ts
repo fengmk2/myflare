@@ -11,21 +11,27 @@ async function compile(path: string) {
   return code;
 }
 
-async function page(template: string, client: string) {
+async function page(template: string, client: string, stylesheet: string) {
   const html = await readFile(template, 'utf8');
   const code = await compile(client);
-  const marker = '/* MYFLARE_CLIENT */';
-  if (!html.includes(marker)) {
-    throw new Error('Missing script slot in ' + template);
+  const script = '/* MYFLARE_CLIENT */';
+  const style = '/* MYFLARE_STYLES */';
+  if (!html.includes(script) || !html.includes(style)) {
+    throw new Error('Missing script or style slot in ' + template);
   }
-  return html.replace(marker, () => code.replaceAll('</script', String.raw`<\/script`));
+  const styles = await inlineStyles(stylesheet);
+  const mark = await readFile('website/public/mark.svg', 'base64');
+  return html
+    .replace(style, () => styles)
+    .replaceAll('MYFLARE_MARK', 'data:image/svg+xml;base64,' + mark)
+    .replace(script, () => code.replaceAll('</script', String.raw`<\/script`));
 }
 
-async function dashboardStyles() {
+async function inlineStyles(stylesheet: string) {
   // Keep the existing offline CSP. Apollo's optional web fonts are replaced
   // by the system monospace stack, without fetching any external resources.
   const result = await build({
-    entryPoints: ['src/dashboard.css'],
+    entryPoints: [stylesheet],
     bundle: true,
     write: false,
     minify: true,
@@ -59,19 +65,11 @@ export async function buildAssets() {
     mkdir(counter + '/dist', { recursive: true }),
     mkdir(native + '/dist', { recursive: true }),
   ]);
-  const counterPage = await page(counter + '/index.html', counter + '/client.ts');
+  const counterPage = await page(counter + '/index.html', counter + '/client.ts', counter + '/style.css');
   const dynamic = await compile(native + '/dynamic.ts');
-  // Keep the dashboard self-contained, including when the CLI runs offline.
-  const dashboard = await page('src/dashboard.html', 'src/dashboard-client.ts');
-  const styles = await dashboardStyles();
-  const mark = await readFile('website/public/mark.svg', 'base64');
+  const dashboard = await page('src/dashboard.html', 'src/dashboard-client.ts', 'src/dashboard.css');
   await Promise.all([
-    writeFile(
-      'dist/dashboard.html',
-      dashboard
-        .replace('/* MYFLARE_STYLES */', () => styles)
-        .replaceAll('MYFLARE_MARK', 'data:image/svg+xml;base64,' + mark),
-    ),
+    writeFile('dist/dashboard.html', dashboard),
     writeFile('dist/d1.js', await compile('src/d1-worker.ts')),
     writeFile(
       native + '/dist/index.js',

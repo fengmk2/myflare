@@ -414,6 +414,12 @@ On an Access-protected gateway, add `--access "$MYFLARE_ADMIN"` after signing in
 
 Myflare runs trusted apps on one machine. It provides no multi-tenant security boundary or cluster failover. See the [workerd security model](https://workerd.dev/docs/security/) before deploying third-party code.
 
+## UI design system
+
+The [website](website), [Admin dashboard](src/dashboard.html), [Void compatibility lab](examples/void) and [shared counter](examples/counter) use [Apollo by Nakazawa Tech](https://design.nakazawa.tech/) through [`@nkzw/design`](https://www.npmjs.com/package/@nkzw/design). The default theme follows the system appearance, with an orange accent and Apollo’s default corners. The website also lets visitors choose light or dark mode.
+
+All new Myflare interfaces and changes to existing ones must use Apollo. Use its controls, colors, spacing, typography and interaction states. Preserve each page’s own artwork and interactions when updating its controls. Bundle styles locally and keep the Admin and Counter pages self-contained. See the [UI contribution rules](AGENTS.md#user-interfaces) for component patterns and browser checks.
+
 ## Development
 
 Use [Vite+](https://viteplus.dev/guide/) for development, plus Rust 1.89 or later, Cargo and a C compiler for the [gateway](gateway). The root project and the standalone [Void demo](examples/void) both pin pnpm through `packageManager`, keep separate `pnpm-lock.yaml` files, and use the [Cloudflare Oxlint preset for Vite+](https://github.com/cloudflare/oxlint-config#vite). Run the following commands from the repository root.

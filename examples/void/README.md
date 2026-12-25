@@ -7,6 +7,10 @@ Run this compatibility lab locally to try a Void app on self-hosted workerd. Sta
 - **Native companion** covers Dynamic Workers and Python Workers. These checks stay visible but send no requests until you configure a separate workerd deployment. **Run all** skips unconfigured checks.
 - **Unsupported** lists features that the current Myflare importer cannot run. Choose one to read why and see available alternatives and documentation. These entries send no test requests. Copy the page URL to share a specific entry.
 
+## Interface
+
+The lab uses the [Myflare UI design system](../../README.md#ui-design-system). Vite+ bundles [Apollo](https://design.nakazawa.tech/), Inter and Fira Code locally. Desktop navigation and the mobile picker share the same checks, results and URL fragments. The browser follows the system color scheme.
+
 ## Run locally
 
 Use [Vite+](https://viteplus.dev/guide/) with Node.js 24.22 or later in the 24.x line, or Node.js 26.12+. From the repository root, build Myflare and keep the gateway running in one terminal. The Secrets Store check uses a dummy marker for the app named `void-demo`.

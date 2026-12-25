@@ -430,6 +430,11 @@ test(
     const { cli, port, call } = await fixture(t);
     const host = '127.0.0.1';
     await cli('deploy', 'examples/counter', '--host', host);
+    const html = await call('/', 'GET', host);
+    assert.match(html, /data-nkzw="auto"/);
+    assert.match(html, /class="nkzw-badge status"/);
+    assert.match(html, /--nkzw-accent-fill:/);
+    assert.doesNotMatch(html, /MYFLARE_(?:MARK|STYLES|CLIENT)|@font-face|<link[^>]+stylesheet/);
     await call('/api/live', 'GET', host, 426);
 
     const url = `ws://${host}:${port}/api/live`;

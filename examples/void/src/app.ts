@@ -5,6 +5,7 @@ import {
   BookOpen,
   Boxes,
   Check as Tick,
+  ChevronDown,
   ChevronRight,
   CircleCheck,
   CircleDashed,
@@ -36,6 +37,10 @@ const icon = (node: IconNode, size = 16) =>
   createElement(node, { width: size, height: size, 'aria-hidden': 'true', 'stroke-width': 1.9 });
 const button = (selector: string) => $<HTMLButtonElement>(selector);
 const picker = $<HTMLSelectElement>('#picker');
+const testSelect = $('#test-select');
+const featureSelect = $('#feature-select');
+testSelect.append(icon(ChevronDown, 12));
+featureSelect.append(icon(ChevronDown, 12));
 const testList = $('#tests-list');
 const featurePicker = $<HTMLSelectElement>('#unsupported-picker');
 const featureList = $('#unsupported-list');
@@ -89,6 +94,8 @@ for (const group of groups) {
   picker.append(options);
   for (const check of group.items) {
     const link = document.createElement('button');
+    link.className = 'nkzw-button';
+    link.dataset.variant = 'quiet';
     link.dataset.id = check.id;
     link.append(icon(check.icon, 17), check.title, document.createElement('span'));
     link.onclick = () => {
@@ -104,6 +111,8 @@ picker.onchange = () => {
 
 for (const item of unsupported) {
   const link = document.createElement('a');
+  link.className = 'nkzw-button';
+  link.dataset.variant = 'quiet';
   link.href = '#' + item.id;
   link.append(item.title, icon(ChevronRight, 16));
   featureList.append(link);
@@ -227,7 +236,7 @@ function renderResponse() {
     .querySelectorAll<HTMLButtonElement>('[data-tab]')
     .forEach((el) => el.setAttribute('aria-pressed', String(el.dataset.tab === tab)));
   const state = $('#status');
-  state.dataset.state = !result ? 'idle' : result.ok ? 'pass' : 'fail';
+  state.dataset.tone = !result ? 'neutral' : result.ok ? 'success' : 'danger';
   state.textContent = busy ? 'Sending…' : (result?.status ?? 'Ready');
   if (result) {
     state.prepend(icon(result.ok ? CircleCheck : CircleX, 14));
@@ -303,7 +312,16 @@ function fields() {
       address();
       update();
     };
-    label.append(input);
+    if (field.options) {
+      const select = document.createElement('span');
+      select.className = 'nkzw-select';
+      select.dataset.variant = 'outline';
+      select.append(input, icon(ChevronDown, 12));
+      label.append(select);
+    } else {
+      input.className = 'nkzw-input';
+      label.append(input);
+    }
     $('#fields').append(label);
   }
   address();
@@ -348,8 +366,8 @@ async function test(check: Check, suite = false) {
 function select() {
   const id = location.hash.slice(1);
   const item = unsupported.find((entry) => entry.id === id);
-  testPanel.hidden = testList.hidden = picker.hidden = !!item;
-  $('#feature-panel').hidden = featureList.hidden = featurePicker.hidden = !item;
+  testPanel.hidden = testList.hidden = testSelect.hidden = !!item;
+  $('#feature-panel').hidden = featureList.hidden = featureSelect.hidden = !item;
   $('#tests-mode').setAttribute('aria-pressed', String(!item));
   $('#unsupported-mode').setAttribute('aria-pressed', String(!!item));
   if (item) {

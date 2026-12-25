@@ -121,6 +121,11 @@ test('Admin embeds Apollo without external styles, scripts or fonts', async (t) 
   assert.match(body, /<html [^>]*data-nkzw="auto"/);
   assert.match(body, /class="nkzw-segments/);
   assert.match(body, /class="nkzw-switch"/);
+  const selects = body.match(/<span class="nkzw-select"[^>]*>\s*<select[\s\S]*?<\/span>/g);
+  assert.equal(selects?.length, 3);
+  for (const select of selects ?? []) {
+    assert.match(select, /<svg aria-hidden="true"><use href="#caret-down"/);
+  }
   assert.doesNotMatch(body, /MYFLARE_STYLES|<link[^>]+stylesheet|<script[^>]+src=/i);
   const css = body.match(/<style>([\s\S]*?)<\/style>/)?.[1];
   assert.ok(css);

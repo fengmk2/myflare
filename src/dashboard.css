@@ -231,12 +231,13 @@ footer {
 .alert {
   color: var(--nkzw-danger);
 }
-select.nkzw-input {
-  width: auto;
+.nkzw-select {
   max-width: min(35vw, 280px);
-  cursor: pointer;
-  font-weight: 500;
-  text-overflow: ellipsis;
+}
+.nkzw-select > svg {
+  width: 12px;
+  height: 12px;
+  stroke-width: 1.5;
 }
 .trend-bar,
 .tablebar {
@@ -711,10 +712,10 @@ pre:empty,
   }
 }
 @media (max-width: 919px) {
-  .trend-bar .controls:has(#trend-metric:not([hidden])) {
+  .trend-bar .controls:has(#trend-metric-control:not([hidden])) {
     width: 100%;
   }
-  .trend-bar .controls:has(#trend-metric:not([hidden])) + .ranges {
+  .trend-bar .controls:has(#trend-metric-control:not([hidden])) + .ranges {
     margin-left: auto;
   }
   .metric strong {
@@ -859,12 +860,12 @@ pre:empty,
   #trend-title {
     grid-column: 1/-1;
   }
-  .trend-bar select.nkzw-input {
+  .trend-bar .nkzw-select {
     min-width: 0;
     max-width: none;
     width: 100%;
   }
-  #trend-app:has(+ [hidden]) {
+  .trend-bar .nkzw-select:has(+ [hidden]) {
     grid-column: 1/-1;
   }
   .ranges {
@@ -877,13 +878,13 @@ pre:empty,
     min-width: 0;
   }
   .nkzw-input,
-  select.nkzw-input {
+  .nkzw-select select {
     font-size: 16px;
   }
   .tablebar {
     gap: 12px;
   }
-  .tablebar select.nkzw-input {
+  .tablebar .nkzw-select {
     max-width: 43%;
   }
   #resource-table :is(th, td) {
@@ -951,7 +952,7 @@ pre:empty,
     width: 100%;
     grid-template-columns: minmax(0, 1fr);
   }
-  .tablebar select.nkzw-input,
+  .tablebar .nkzw-select,
   .nkzw-search-input {
     max-width: none;
     width: 100%;

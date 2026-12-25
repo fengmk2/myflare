@@ -1,14 +1,26 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-nkzw="auto" data-nkzw-accent="orange" data-nkzw-shape="default">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Myflare — Self-host Workers and Void apps</title>
     <meta
       name="description"
-      content="Run Cloudflare Workers, Void apps and static sites on your Mac or Linux server. Myflare uses workerd, local storage and one public hostname per app."
+      content="Self-host Cloudflare Workers, Void apps and static sites on macOS or Linux. Myflare runs apps on demand with workerd, local storage and a public URL per app."
     />
-    <meta name="theme-color" content="#faf9f5" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f8f8f6" />
+    <script>
+      // Apply the saved appearance before the stylesheet paints.
+      try {
+        const theme = localStorage.getItem('myflare-theme');
+        if (theme === 'light' || theme === 'dark') {
+          document.documentElement.dataset.nkzw = theme;
+        }
+      } catch {
+        // Storage is optional.
+      }
+    </script>
     <meta property="og:title" content="Myflare — Your Workers. Your hardware." />
     <meta
       property="og:description"
@@ -24,7 +36,7 @@
     <link rel="canonical" href="https://myflare.dev/" />
     <link rel="icon" href="/mark.svg?v=sun-m" type="image/svg+xml" />
     <link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="stylesheet" href="/site.css?v=motion" />
+    <link rel="stylesheet" href="/src/site.css" />
     <script type="module" src="/src/site.ts"></script>
   </head>
   <body id="top">
@@ -72,9 +84,11 @@
       <symbol id="code" viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16" /></symbol>
     </svg>
     <header>
-      <div class="wrap bar">
-        <a class="brand" href="#top"><img src="/mark.svg?v=sun-m" alt="" width="36" height="36" />Myflare</a>
-        <nav id="nav" aria-label="Primary">
+      <div class="nkzw-page nkzw-row nkzw-between bar">
+        <a class="nkzw-row brand" href="#top"
+          ><img src="/mark.svg?v=sun-m" alt="" width="36" height="36" />Myflare</a
+        >
+        <nav class="nkzw-row" id="nav" aria-label="Primary">
           <a href="#features">How it works</a>
           <a href="#examples">Examples</a>
           <a href="#quickstart">Quickstart</a>
@@ -82,35 +96,95 @@
             >Docs <svg aria-hidden="true"><use href="#external" /></svg
           ></a>
         </nav>
-        <div class="right">
-          <a class="github" href="https://github.com/fengmk2/myflare"
-            ><svg aria-hidden="true"><use href="#github" /></svg>GitHub</a
+        <div class="nkzw-row right">
+          <div class="nkzw-segments appearance" role="group" aria-label="Appearance" hidden>
+            <button
+              class="nkzw-button"
+              type="button"
+              data-theme="auto"
+              data-icon-only
+              aria-label="Use system theme"
+              title="Use system theme"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="13" rx="2" />
+                <path d="M8 21h8m-4-4v4" />
+              </svg>
+            </button>
+            <button
+              class="nkzw-button"
+              type="button"
+              data-theme="light"
+              data-icon-only
+              aria-label="Light theme"
+              title="Light theme"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" />
+              </svg>
+            </button>
+            <button
+              class="nkzw-button"
+              type="button"
+              data-theme="dark"
+              data-icon-only
+              aria-label="Dark theme"
+              title="Dark theme"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M21 13A9.1 9.1 0 0 1 11 3a9 9 0 1 0 10 10Z" />
+              </svg>
+            </button>
+          </div>
+          <a
+            class="nkzw-button github"
+            aria-label="GitHub"
+            data-size="large"
+            data-icon="start"
+            href="https://github.com/fengmk2/myflare"
+            ><svg aria-hidden="true"><use href="#github" /></svg><span>GitHub</span></a
           >
-          <button id="menu" aria-label="Toggle navigation" aria-controls="nav" aria-expanded="false">
-            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 8h18M3 16h18" /></svg>
+          <button
+            id="menu"
+            class="nkzw-button"
+            data-icon-only
+            data-variant="quiet"
+            type="button"
+            aria-label="Toggle navigation"
+            aria-controls="nav"
+            aria-expanded="false"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path class="bars" d="M3 8h18M3 16h18" />
+              <path class="cross" d="m5 5 14 14M5 19 19 5" />
+            </svg>
           </button>
         </div>
       </div>
     </header>
     <main>
       <section class="intro" aria-labelledby="hero">
-        <div class="wrap hero">
+        <div class="nkzw-page hero">
           <div class="pitch">
-            <div class="eyebrow"><span class="signal"></span>Open source &nbsp; / &nbsp; Self-hosted</div>
+            <span class="nkzw-badge">
+              <svg aria-hidden="true"><use href="#code" /></svg> Open source · Self-hosted
+            </span>
             <h1 id="hero">Your Workers.<br />Your <em>hardware.</em></h1>
             <p>
-              Run Cloudflare Workers and Void apps on your own Mac or Linux server. Myflare pairs
-              <a href="https://workerd.dev/">workerd</a> with local storage and a public URL for each app.
+              Self-host Cloudflare Workers and Void apps on your Mac or Linux server. Myflare starts apps
+              <a href="#features">on demand</a>, each in its own
+              <a href="https://workerd.dev/">workerd</a> process.
             </p>
-            <div class="actions">
-              <a href="#quickstart" class="start"
+            <div class="nkzw-row actions">
+              <a href="#quickstart" class="nkzw-button start" data-variant="primary" data-icon="end"
                 >Get started <svg aria-hidden="true"><use href="#arrow" /></svg
               ></a>
               <button
-                class="install"
+                class="nkzw-button install"
                 type="button"
                 data-copy="pnpm add -g myflare"
-                aria-label="Copy pnpm install command"
+                aria-label="Copy pnpm add -g myflare"
               >
                 <span aria-hidden="true">$</span> pnpm add -g myflare<svg aria-hidden="true">
                   <use href="#copy" />
@@ -120,7 +194,14 @@
           </div>
           <div class="diagram">
             <!-- MYFLARE_SERVER -->
-            <button id="motion" type="button" aria-label="Pause animation" hidden>
+            <button
+              id="motion"
+              class="nkzw-button nkzw-round"
+              data-icon-only
+              type="button"
+              aria-label="Pause animation"
+              hidden
+            >
               <svg viewBox="0 0 20 20" aria-hidden="true">
                 <path class="pause" d="M7 5v10M13 5v10" />
                 <path class="play" d="m6 4 10 6-10 6Z" />
@@ -130,107 +211,151 @@
         </div>
       </section>
       <section class="features" id="features" aria-label="How Myflare works">
-        <div class="wrap trio">
+        <div class="nkzw-page nkzw-panel trio">
           <article>
-            <svg aria-hidden="true"><use href="#cpu" /></svg>
-            <h2>One process per app</h2>
+            <div class="nkzw-row">
+              <svg aria-hidden="true"><use href="#cpu" /></svg>
+              <h2 class="nkzw-heading">Run on demand</h2>
+            </div>
             <p>
-              Each Worker runs in its own workerd process. Restart or roll back one app while the others keep
-              serving traffic.
+              By default, eligible apps and their Local Services sleep after 10 idle minutes. The next HTTP
+              request or WebSocket connection wakes them.
             </p>
           </article>
           <article>
-            <svg aria-hidden="true"><use href="#db" /></svg>
-            <h2>Data stays local</h2>
+            <div class="nkzw-row">
+              <svg aria-hidden="true"><use href="#db" /></svg>
+              <h2 class="nkzw-heading">Data stays local</h2>
+            </div>
             <p>
-              Use D1, KV, R2 and SQLite-backed Durable Objects. App data lives on your disk and persists
-              across deploys.
+              D1, KV, R2 and SQLite-backed Durable Objects keep data on your disk through sleep, restarts and
+              deploys.
             </p>
           </article>
           <article>
-            <svg aria-hidden="true"><use href="#network" /></svg>
-            <h2>A URL for every app</h2>
+            <div class="nkzw-row">
+              <svg aria-hidden="true"><use href="#network" /></svg>
+              <h2 class="nkzw-heading">A URL for every app</h2>
+            </div>
             <p>
               Connect your domain with Cloudflare Tunnel. Myflare routes HTTP and WebSocket traffic by
               hostname.
             </p>
           </article>
         </div>
+        <details class="nkzw-page sleep">
+          <summary>Which apps stay awake?</summary>
+          <p>
+            Open connections and requests keep an app running. In <code>auto</code> mode, Myflare also keeps
+            native configurations, Cron jobs, queue consumers and Workflows running. It checks for Durable
+            Object alarms and <code>waitUntil</code> in the app’s JavaScript.
+          </p>
+          <p>
+            Choose <code>always</code> for background tasks that must keep running.
+            <a href="https://github.com/fengmk2/myflare#run-on-demand">Read the runtime guide</a>
+          </p>
+        </details>
       </section>
-      <section class="wrap demos" id="examples" aria-labelledby="demos-title">
-        <div class="eyebrow"><span class="signal"></span>Live examples</div>
-        <h2 id="demos-title" class="title">Running on Myflare</h2>
-        <div class="links">
-          <a href="https://void-demo.myflare.dev/"
-            ><svg aria-hidden="true"><use href="#flask" /></svg>
-            <div>
-              <h3>Void compatibility lab</h3>
-              <p>Test routes, databases and real-time APIs. Explore the features still missing.</p>
+      <section class="nkzw-page demos" id="examples" aria-labelledby="demos-title">
+        <span class="nkzw-badge">Live examples</span>
+        <h2 id="demos-title" class="nkzw-title">Running on Myflare</h2>
+        <div class="nkzw-card-grid links">
+          <article class="nkzw-card nkzw-project-card" data-nkzw-motion="lift">
+            <div class="nkzw-card-row">
+              <svg class="app-icon" data-nkzw-accent="orange" aria-hidden="true"><use href="#flask" /></svg>
+              <h3 class="nkzw-card-title">
+                <a href="https://void-demo.myflare.dev/">Void compatibility lab</a>
+              </h3>
+              <svg aria-hidden="true"><use href="#external" /></svg>
             </div>
-            <svg aria-hidden="true"><use href="#external" /></svg
-          ></a>
-          <a href="https://counter.myflare.dev/"
-            ><svg aria-hidden="true"><use href="#broadcast" /></svg>
-            <div>
-              <h3>Shared counter</h3>
-              <p>Open two windows and increment the counter to see WebSockets in action.</p>
+            <p class="nkzw-card-description">
+              Test routes, databases and real-time APIs. Explore the features still missing.
+            </p>
+          </article>
+          <article class="nkzw-card nkzw-project-card" data-nkzw-motion="lift">
+            <div class="nkzw-card-row">
+              <svg class="app-icon" data-nkzw-accent="teal" aria-hidden="true"><use href="#broadcast" /></svg>
+              <h3 class="nkzw-card-title"><a href="https://counter.myflare.dev/">Shared counter</a></h3>
+              <svg aria-hidden="true"><use href="#external" /></svg>
             </div>
-            <svg aria-hidden="true"><use href="#external" /></svg
-          ></a>
-          <a href="https://fengmk2.myflare.dev/"
-            ><svg aria-hidden="true"><use href="#page" /></svg>
-            <div>
-              <h3>fengmk2’s blog</h3>
-              <p>Read posts from a production blog hosted on the same machine as this site.</p>
+            <p class="nkzw-card-description">
+              Open two windows and increment the counter to see WebSockets in action.
+            </p>
+          </article>
+          <article class="nkzw-card nkzw-project-card" data-nkzw-motion="lift">
+            <div class="nkzw-card-row">
+              <svg class="app-icon" data-nkzw-accent="blue" aria-hidden="true"><use href="#page" /></svg>
+              <h3 class="nkzw-card-title"><a href="https://fengmk2.myflare.dev/">fengmk2’s blog</a></h3>
+              <svg aria-hidden="true"><use href="#external" /></svg>
             </div>
-            <svg aria-hidden="true"><use href="#external" /></svg
-          ></a>
-          <a href="https://native-lab.myflare.dev/api/services/worker-loader"
-            ><svg aria-hidden="true"><use href="#code" /></svg>
-            <div>
-              <h3>Native workerd lab</h3>
-              <p>Inspect the JSON response from a Worker loaded in a new isolate at request time.</p>
+            <p class="nkzw-card-description">
+              Read posts from a production blog hosted on the same machine as this site.
+            </p>
+          </article>
+          <article class="nkzw-card nkzw-project-card" data-nkzw-motion="lift">
+            <div class="nkzw-card-row">
+              <svg class="app-icon" data-nkzw-accent="purple" aria-hidden="true"><use href="#code" /></svg>
+              <h3 class="nkzw-card-title">
+                <a href="https://native-lab.myflare.dev/api/services/worker-loader">Native workerd lab</a>
+              </h3>
+              <svg aria-hidden="true"><use href="#external" /></svg>
             </div>
-            <svg aria-hidden="true"><use href="#external" /></svg
-          ></a>
+            <p class="nkzw-card-description">
+              Inspect the JSON response from a Worker loaded in a new isolate at request time.
+            </p>
+          </article>
         </div>
       </section>
       <section id="quickstart" class="quick" aria-labelledby="quick-title">
-        <div class="wrap guide">
+        <div class="nkzw-page guide">
           <div>
-            <div class="eyebrow"><span class="signal"></span>Quickstart</div>
-            <h2 class="title" id="quick-title">Deploy your first app</h2>
+            <span class="nkzw-badge">Quickstart</span>
+            <h2 class="nkzw-title" id="quick-title">Deploy your first app</h2>
             <p>
               Use Node.js 24.11 or later on macOS or Linux. Start the gateway, then open a second terminal in
               your project directory.
             </p>
-            <a class="doc" href="https://github.com/fengmk2/myflare#publish-through-cloudflare-tunnel"
+            <a
+              class="nkzw-row doc"
+              href="https://github.com/fengmk2/myflare#publish-through-cloudflare-tunnel"
               >Connect your domain <svg aria-hidden="true"><use href="#external" /></svg
             ></a>
           </div>
-          <div class="terminal">
-            <div class="tabs" role="group" aria-label="Project type">
-              <button aria-pressed="true" data-app="worker">Worker</button>
-              <button aria-pressed="false" data-app="void">Void</button>
-              <button aria-pressed="false" data-app="static">Static site</button>
+          <div class="nkzw-panel nkzw-stack terminal">
+            <div class="nkzw-segments nkzw-segments-wide" role="group" aria-label="Project type">
+              <button class="nkzw-button" aria-pressed="true" data-app="worker">Worker</button>
+              <button class="nkzw-button" aria-pressed="false" data-app="void">Void</button>
+              <button class="nkzw-button" aria-pressed="false" data-app="static">Static site</button>
             </div>
             <div class="snippet">
-              <small>01 &nbsp; Start the gateway</small>
+              <h3>Start the gateway</h3>
               <pre id="setup">
 pnpm add -g myflare
 myflare serve</pre>
-              <button aria-label="Copy setup commands" data-source="setup">
+              <button
+                class="nkzw-button"
+                data-variant="quiet"
+                data-icon-only
+                aria-label="Copy setup commands"
+                data-source="setup"
+              >
                 <svg aria-hidden="true"><use href="#copy" /></svg>
               </button>
             </div>
             <div class="snippet">
-              <small id="action">02 &nbsp; Deploy from your Wrangler project</small>
+              <h3 id="action" aria-live="polite">Deploy from your Wrangler project</h3>
               <pre id="deploy">myflare deploy . --host demo.localhost</pre>
-              <button aria-label="Copy deployment commands" data-source="deploy">
+              <button
+                class="nkzw-button"
+                data-variant="quiet"
+                data-icon-only
+                aria-label="Copy deployment commands"
+                data-source="deploy"
+              >
                 <svg aria-hidden="true"><use href="#copy" /></svg>
               </button>
             </div>
-            <a class="local" href="http://demo.localhost:8787/"
+            <a class="nkzw-row local" href="http://demo.localhost:8787/"
               >http://demo.localhost:8787 <svg aria-hidden="true"><use href="#external" /></svg
             ></a>
           </div>
@@ -238,14 +363,16 @@ myflare serve</pre>
       </section>
     </main>
     <footer>
-      <div class="wrap bottom">
-        <a class="brand" href="#top"><img src="/mark.svg?v=sun-m" alt="" width="28" height="28" />Myflare</a>
+      <div class="nkzw-page nkzw-row bottom">
+        <a class="nkzw-row brand" href="#top"
+          ><img src="/mark.svg?v=sun-m" alt="" width="28" height="28" />Myflare</a
+        >
         <a href="https://github.com/fengmk2/myflare/blob/main/LICENSE">MIT License</a>
         <a href="https://www.npmjs.com/package/myflare">npm</a>
         <a href="https://github.com/fengmk2/myflare">GitHub</a>
         <a href="#top">Back to top ↑</a>
       </div>
     </footer>
-    <div class="toast" role="status" aria-live="polite"></div>
+    <div class="nkzw-notification" role="status" aria-live="polite"></div>
   </body>
 </html>

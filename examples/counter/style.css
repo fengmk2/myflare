@@ -1,0 +1,152 @@
+@import '@nkzw/design/apollo.css';
+
+body,
+p {
+  margin: 0;
+}
+body {
+  min-height: 100svh;
+  background-color: light-dark(#f7f6f1, var(--nkzw-canvas));
+  background-image: radial-gradient(light-dark(#dad9d1, #383836) 0.7px, transparent 0.9px);
+  background-size: 18px 18px;
+}
+header .nkzw-button {
+  background: var(--nkzw-surface);
+}
+header .nkzw-page {
+  padding-block: clamp(20px, 3vw, 30px);
+}
+.brand {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+}
+main.nkzw-page {
+  padding-block: clamp(40px, 10svh, 180px);
+}
+article {
+  --nkzw-panel-padding: clamp(20px, 6vw, 46px);
+  background: linear-gradient(150deg, light-dark(#fffefa, #323230), light-dark(#f0eee6, #222321));
+  border-color: light-dark(#c9c7bd, #42433f);
+  box-shadow:
+    inset 0 2px 1px light-dark(white, #ffffff15),
+    inset 0 -4px 3px light-dark(#e5e3da, #121310),
+    0 3px light-dark(#c5c3ba, #080907),
+    0 5px 5px #403c2d1f,
+    0 22px 38px -16px light-dark(#403c2d38, #0008);
+  container-type: inline-size;
+}
+.nkzw-title {
+  font-size: clamp(21px, 6cqi, 30px);
+}
+.nkzw-badge {
+  font-variant-numeric: tabular-nums;
+}
+.display {
+  display: flex;
+  gap: 1.1%;
+  padding: 1.7%;
+  margin: 5.5% 0 6%;
+  background: #181917;
+  border-radius: 3cqw;
+  box-sizing: border-box;
+  height: 24cqw;
+  box-shadow:
+    inset 0 3px 4px #000,
+    0 2px 1px light-dark(#fff, #ffffff30),
+    0 -1px 2px light-dark(#b7b5ac, #000);
+}
+.digit {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  border-radius: 1.5cqw;
+  display: grid;
+  place-items: center;
+  color: #faf9f1;
+  font-weight: 550;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  font-size: min(16cqw, calc(96cqw / var(--digits)));
+  background: linear-gradient(#363836, #2c2e2b 49.5%, #353734 50%, #262825);
+  box-shadow:
+    inset 0 1px 1px #ffffff36,
+    0 3px 3px #0008;
+}
+.digit::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  width: 100%;
+  height: 1px;
+  background: #10110fbb;
+  box-shadow: 0 1px #ffffff1c;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.controls {
+  gap: 20px;
+  justify-content: space-between;
+}
+.controls p {
+  flex: 1;
+  max-width: 345px;
+  font-size: 15px;
+  text-wrap: pretty;
+}
+.controls a {
+  text-underline-offset: 3px;
+}
+.nkzw-button[data-variant='primary']:enabled {
+  background: light-dark(color-mix(in srgb, var(--nkzw-accent-fill) 92%, black), var(--nkzw-accent-fill));
+  color: light-dark(white, var(--nkzw-on-primary));
+}
+button.nkzw-button {
+  min-height: 46px;
+  font-size: 16px;
+  gap: 12px;
+}
+.error:empty {
+  display: none;
+}
+.error {
+  margin-block-start: 16px;
+}
+.route {
+  display: flex;
+  justify-content: center;
+  padding: 0;
+  margin: 40px 0 0;
+  list-style: none;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: center;
+}
+.route li {
+  display: flex;
+  align-items: center;
+}
+.route li + li::before {
+  content: '→';
+  margin: 0 clamp(8px, 2vw, 16px);
+  color: var(--nkzw-accent);
+}
+@container (width < 454px) {
+  .controls {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+@media (max-width: 420px) {
+  .route {
+    font-size: 12px;
+  }
+  .route li + li::before {
+    margin: 0 6px;
+  }
+}

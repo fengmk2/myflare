@@ -219,6 +219,7 @@ const search = $<HTMLInputElement>('#search');
 const trendApp = $<HTMLSelectElement>('#trend-app');
 const gatewayName = trendApp.options[1].value;
 const trendMetric = $<HTMLSelectElement>('#trend-metric');
+const trendMetricControl = $('#trend-metric-control');
 const rangeButtons = document.querySelectorAll<HTMLButtonElement>('[data-range]');
 const chart = $('#plot');
 let range = '30m';
@@ -600,7 +601,7 @@ async function updateTrends(reset = false) {
   if (reset) {
     trend = trendRequest = cursor = undefined;
   }
-  trendMetric.hidden = !name;
+  trendMetricControl.hidden = !name;
   $('#gateway-note').hidden = name !== gatewayName;
   for (const button of rangeButtons) {
     button.hidden = !name && !button.dataset.range?.endsWith('m');
@@ -1365,7 +1366,7 @@ auto.onchange = () => {
   }
 };
 trendApp.onchange = () => {
-  if (!trendApp.value || trendMetric.hidden) {
+  if (!trendApp.value || trendMetricControl.hidden) {
     range = trendApp.value ? '24h' : '30m';
   }
   void updateTrends(true);
@@ -1373,7 +1374,7 @@ trendApp.onchange = () => {
 trendMetric.onchange = plot;
 function openTrends(name: string) {
   trendApp.value = name;
-  if (trendMetric.hidden) {
+  if (trendMetricControl.hidden) {
     range = '24h';
   }
   void updateTrends(true);
