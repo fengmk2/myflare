@@ -32,7 +32,7 @@ body {
 a {
   text-decoration: none;
 }
-:focus-visible {
+:focus-visible:not(.nkzw-button) {
   outline: 2px solid var(--nkzw-focus);
   outline-offset: 3px;
 }
@@ -88,23 +88,12 @@ header {
   width: 32px;
   height: 32px;
 }
-nav {
-  gap: clamp(20px, 3vw, 40px);
-}
-nav a,
 .bottom a:not(.brand) {
   color: inherit;
   font-weight: 520;
   font-size: 14px;
   letter-spacing: -0.012em;
 }
-nav a {
-  display: flex;
-  gap: 3px;
-  align-items: center;
-  padding-block: 8px;
-}
-nav a:hover,
 .bottom a:hover {
   color: var(--nkzw-accent);
 }
@@ -539,6 +528,9 @@ pre {
 }
 
 @media (max-width: 1000px) {
+  nav .nkzw-button {
+    padding-inline: var(--nkzw-space-8);
+  }
   .hero {
     grid-template-columns: 53% 47%;
   }
@@ -573,9 +565,6 @@ pre {
   .github {
     width: 40px;
     padding: 0;
-  }
-  nav {
-    gap: 16px;
   }
 }
 @media (max-width: 860px) {
@@ -634,16 +623,11 @@ pre {
     padding-top: 8px;
   }
   nav.open {
-    display: block;
+    display: grid;
   }
-  nav a {
-    padding: 10px 8px;
-    font-size: 16px;
-    border-radius: var(--nkzw-radius);
-  }
-  nav a:hover,
-  nav a:focus-visible {
-    background: var(--nkzw-hover);
+  nav .nkzw-button {
+    justify-content: flex-start;
+    min-height: 44px;
   }
   .hero {
     grid-template-columns: 100%;
