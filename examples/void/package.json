@@ -13,7 +13,7 @@
   },
   "devDependencies": {
     "@cloudflare/oxlint-config": "0.3.0",
-    "@cloudflare/workers-types": "5.20261208.1",
+    "@cloudflare/workers-types": "5.20261217.1",
     "@fontsource-variable/inter": "5.3.1",
     "@nkzw/design": "1.0.2",
     "@types/node": "24.19.4",
